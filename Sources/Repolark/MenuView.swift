@@ -27,6 +27,8 @@ struct MenuView: View {
                 signedOut
             }
             Divider()
+            Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
+                .toggleStyle(.checkbox)
             HStack {
                 if let updated = account.updated {
                     Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
@@ -43,6 +45,7 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: 340)
+        .onAppear { account.checkLoginItem() }
     }
 
     // A plain stack: ContentUnavailableView collapses to nothing in a menu bar window.

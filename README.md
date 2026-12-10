@@ -9,7 +9,8 @@ A Mac menu bar app that tells you first when something in your repositories need
 Needs macOS 14 or later and Xcode.
 
     scripts/build-app.sh
-    open .build/app/Repolark.app
+    ditto .build/app/Repolark.app /Applications/Repolark.app
+    open /Applications/Repolark.app
 
 Click the bird and sign in. To look around with made-up data instead, add `--args --demo`.
 The app can only see repositories where its GitHub App is installed.

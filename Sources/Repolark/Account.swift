@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import RepolarkCore
 import RepolarkGitHub
+import ServiceManagement
 
 /// Sign-in state and the latest refresh. Lives with the app, because the dropdown closes at any click outside.
 @MainActor @Observable final class Account {
@@ -13,6 +14,7 @@ import RepolarkGitHub
     private(set) var isBusy = false
     let isDemo: Bool
     private(set) var notificationsOff = false
+    private(set) var opensAtLogin = SMAppService.mainApp.status == .enabled
     /// "owner/name" of the repositories you do not want to hear about.
     private(set) var muted = Set(UserDefaults.standard.stringArray(forKey: "muted") ?? [])
 
@@ -112,6 +114,22 @@ import RepolarkGitHub
             // The last good answer stays on screen, marked as old.
             problem = "Could not refresh. \(error.localizedDescription)"
         }
+    }
+
+    func setOpensAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            problem = "Could not change Open at Login. \(error.localizedDescription)"
+        }
+        // macOS can hold it back until you allow it in System Settings.
+        if on && SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        checkLoginItem()
+    }
+
+    /// It can also be changed in System Settings.
+    func checkLoginItem() {
+        opensAtLogin = SMAppService.mainApp.status == .enabled
     }
 
     func setMuted(_ repo: String, _ isMuted: Bool) {
