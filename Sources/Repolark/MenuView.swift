@@ -8,6 +8,7 @@ struct MenuView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            titleBar
             if let problem = account.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -21,41 +22,21 @@ struct MenuView: View {
                 } else {
                     content(snapshot, menu)
                 }
-            } else if let code = account.code {
-                signingIn(code.userCode)
             } else if account.isSignedIn {
                 if account.isBusy { ProgressView("Reading GitHub…").frame(maxWidth: .infinity).padding() }
             } else {
-                signedOut
+                SignInView(account: account)
             }
             Divider()
-            HStack {
-                if let updated = account.updated {
-                    Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if account.isSignedIn {
-                    Button("Refresh") { Task { await account.refresh() } }
-                        .keyboardShortcut("r").disabled(account.isBusy)
-                }
+            Button {
+                openWindow(id: "dashboard")
+                // A menu bar app is not in front on its own.
+                NSApp.activate(ignoringOtherApps: true)
+            } label: {
+                Text("Open Dashboard").frame(maxWidth: .infinity)
             }
-            HStack {
-                Button("Open Dashboard") {
-                    openWindow(id: "dashboard")
-                    // A menu bar app is not in front on its own.
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                .keyboardShortcut("d")
-                .buttonStyle(AccentButtonStyle())
-                Spacer()
-                Button("Settings…") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openSettings()
-                }
-                .keyboardShortcut(",")
-                Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
-            }
+            .keyboardShortcut("d")
+            .buttonStyle(AccentButtonStyle())
         }
         .padding(12)
         .frame(width: 340)
@@ -67,50 +48,49 @@ struct MenuView: View {
         }
     }
 
-    // A plain stack: ContentUnavailableView collapses to nothing in a menu bar window.
-    private var signedOut: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "bird").font(.largeTitle).foregroundStyle(.secondary)
-            Text("Not signed in").font(.headline)
-            Text("Repolark only reads. It never changes your repositories.")
-                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("Sign In with GitHub") { account.signIn() }.buttonStyle(AccentButtonStyle())
+    /// Who you are on the left, the app's controls on the right, in every state.
+    private var titleBar: some View {
+        HStack(spacing: 8) {
+            if let snapshot = account.visible {
+                AsyncImage(url: snapshot.avatar) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+                }
+                .frame(width: 32, height: 32)
+                .clipShape(.circle)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading) {
+                    Text("@\(snapshot.account)").font(.headline).lineLimit(1)
+                    let updated = account.updated.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+                    Text(RepolarkCore.Menu(snapshot).summary + updated).font(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text("Repolark").font(.headline)
+            }
+            Spacer()
+            if account.isSignedIn {
+                iconButton("Refresh", "arrow.clockwise", key: "r") { Task { await account.refresh() } }
+                    .disabled(account.isBusy)
+            }
+            iconButton("Settings", "gearshape", key: ",") {
+                NSApp.activate(ignoringOtherApps: true)
+                openSettings()
+            }
+            iconButton("Quit Repolark", "power", key: "q") { NSApp.terminate(nil) }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
     }
 
-    private func signingIn(_ code: String) -> some View {
-        VStack(spacing: 10) {
-            Text("Enter this code on GitHub").font(.headline)
-            Text(code).font(.system(.title, design: .monospaced).bold()).textSelection(.enabled)
-            Text("It is already copied. Waiting for you to approve…")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("Open GitHub Again") { account.copyCodeAndOpenGitHub() }
-                Button("Cancel") { account.cancelSignIn() }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+    private func iconButton(_ label: String, _ symbol: String, key: KeyEquivalent, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 22, height: 22).contentShape(.rect) }
+            .buttonStyle(.borderless)
+            .keyboardShortcut(key)
+            .help(label)
+            .accessibilityLabel(label)
     }
 
     @ViewBuilder private func content(_ snapshot: Snapshot, _ menu: RepolarkCore.Menu) -> some View {
-        Label {
-            VStack(alignment: .leading) {
-                Text("@\(snapshot.account)").font(.headline)
-                Text(menu.summary).font(.caption).foregroundStyle(.secondary)
-            }
-        } icon: {
-            AsyncImage(url: snapshot.avatar) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
-            }
-            .frame(width: 32, height: 32)
-            .clipShape(.circle)
-            .accessibilityHidden(true)
-        }
         if !snapshot.health.isEmpty {
             HealthBar(parts: snapshot.health).padding(10).card()
         }
@@ -122,7 +102,7 @@ struct MenuView: View {
         if menu.dependencyUpdates > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 header("Dependency updates")
-                Link(destination: updatesPage(snapshot.account)) {
+                Link(destination: updatesPage(snapshot)) {
                     card(("shippingbox.fill", .secondary, "Dependency updates"), "^[\(menu.dependencyUpdates) update](inflect: true)",
                          "\(menu.updatesReady) ready to merge · \(menu.stuckUpdates.count) failing")
                 }
@@ -186,9 +166,12 @@ struct MenuView: View {
         .contentShape(.rect)
     }
 
-    private func updatesPage(_ account: String) -> URL {
+    private func updatesPage(_ snapshot: Snapshot) -> URL {
+        // Several user: terms mean any of them, so organization repositories are included.
+        let owners = Set(snapshot.repos.compactMap { $0.id.split(separator: "/").first }).union([Substring(snapshot.account)])
+        let anyOwner = owners.sorted().map { "user:\($0)" }.joined(separator: " ")
         var page = URLComponents(string: "https://github.com/pulls")!
-        page.queryItems = [URLQueryItem(name: "q", value: "is:open is:pr user:\(account) author:app/dependabot author:app/renovate")]
+        page.queryItems = [URLQueryItem(name: "q", value: "is:open is:pr \(anyOwner) author:app/dependabot author:app/renovate")]
         return page.url!
     }
 }

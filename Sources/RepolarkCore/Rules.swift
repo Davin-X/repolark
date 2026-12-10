@@ -87,16 +87,18 @@ public struct Menu: Sendable {
                     } else if pr.checks != .running {
                         updatesReady += 1
                     }
-                } else if !pr.isMine {
+                } else if !pr.isMine && repo.id.hasPrefix("\(snapshot.account)/") {
                     let from = pr.author.isEmpty ? "pull request" : "from \(pr.author)"
                     pulls.append(Row(kind: .pullRequest, title: pr.label,
                                      note: [from, pr.trouble].compactMap { $0 }.joined(separator: " · "), url: pr.url, repo: pr.repo))
-                } else if let note = pr.trouble {
+                } else if pr.isMine, let note = pr.trouble {
                     pulls.append(Row(kind: .warning, title: pr.label, note: note, url: pr.url, repo: pr.repo))
                 }
             }
         }
-        for pr in snapshot.inbox?.mineElsewhere ?? [] {
+        // "Elsewhere" includes organization repositories, which are already listed above.
+        let listed = Set(snapshot.repos.flatMap(\.pullRequests).map(\.url))
+        for pr in snapshot.inbox?.mineElsewhere ?? [] where !listed.contains(pr.url) {
             if let note = pr.trouble {
                 pulls.append(Row(kind: .warning, title: pr.label, note: note, url: pr.url, repo: pr.repo))
             }
@@ -111,6 +113,14 @@ public struct Menu: Sendable {
         summary = badge > 0 ? "\(badge) need\(badge == 1 ? "s" : "") you · \(repos)" : repos
     }
 
+}
+
+extension Snapshot {
+    /// Wherever it came from: your repositories, a review request or your work elsewhere.
+    public func pullRequest(at url: URL) -> PullRequest? {
+        (repos.flatMap(\.pullRequests) + (inbox?.reviewRequests ?? []) + (inbox?.mineElsewhere ?? []))
+            .first { $0.url == url }
+    }
 }
 
 extension PullRequest {
@@ -275,7 +285,7 @@ public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Se
 
 /// The overview's breakdown of repositories.
 public enum Health: CaseIterable, Sendable {
-    case broken, attention, pullRequests, healthy, unknown
+    case broken, attention, pullRequests, running, healthy, noChecks, unknown
 }
 
 extension Snapshot {
@@ -287,7 +297,9 @@ extension Snapshot {
             case .check: .attention
             case .pullRequestsOpen: .pullRequests
             case .healthy: .healthy
-            case .running, .incomplete, .alertsUnknown, .noChecks: .unknown
+            case .running: .running
+            case .noChecks: .noChecks
+            case .incomplete, .alertsUnknown: .unknown
             }
         }
         return Health.allCases.compactMap { health in

@@ -49,8 +49,8 @@ struct DashboardView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 HStack {
-                    Label("Repolark only reads", systemImage: "lock.shield")
-                        .font(.caption).foregroundStyle(.secondary)
+                    SettingsLink { Label("Settings", systemImage: "gearshape") }
+                        .buttonStyle(.borderless)
                     Spacer()
                     ThemeButton()
                 }
@@ -64,7 +64,11 @@ struct DashboardView: View {
                     list(entries, filter, selected: selected?.id).frame(width: 340)
                     Divider()
                     Group {
-                        if let selected {
+                        if !account.isSignedIn && account.snapshot == nil {
+                            SignInView(account: account).frame(maxWidth: 340)
+                        } else if let selected, let pr = account.snapshot?.pullRequest(at: selected.url) {
+                            detail(selected, pr)
+                        } else if let selected {
                             detail(selected)
                         } else {
                             Color.clear
@@ -75,6 +79,11 @@ struct DashboardView: View {
             }
             .background(Color.rlBackground)
             .navigationTitle(title(filter))
+            .toolbar {
+                Button { Task { await account.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r").disabled(!account.isSignedIn || account.isBusy)
+                    .help("Refresh")
+            }
             .searchable(text: $dashboard.search, prompt: "Search")
         }
         .tint(.rlAccent)
@@ -87,6 +96,9 @@ struct DashboardView: View {
         let updated = account.updated.map { " · updated \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
         let health = snapshot.health
         let healthy = health.first { $0.health == .healthy }?.count ?? 0
+        // The Inbox also lists these, so say so: otherwise its number looks wrong.
+        let rest = menu.inbox.count - menu.needsYou.count
+        let more = rest > 0 ? "\(rest) more in the Inbox · " : ""
         // Old or partial data must not claim all is well.
         let isClear = menu.isAllClear && account.problem == nil
         return VStack(alignment: .leading, spacing: 16) {
@@ -103,12 +115,10 @@ struct DashboardView: View {
                             .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundStyle(isClear ? Color.rlGood : Color.primary)
                     }
-                    Text("\(healthy) of \(snapshot.repos.count) healthy\(updated)").font(.callout).foregroundStyle(.secondary)
+                    Text("\(more)\(healthy) of \(snapshot.repos.count) healthy\(updated)").font(.callout).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer()
-                Button { Task { await account.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .keyboardShortcut("r").disabled(!account.isSignedIn || account.isBusy)
             }
             if !health.isEmpty { HealthBar(parts: health) }
         }
@@ -151,7 +161,7 @@ struct DashboardView: View {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
             if account.snapshot == nil {
-                message(account.isSignedIn ? "Reading GitHub…" : "Sign in from the menu bar bird to see your repositories.")
+                message(account.isSignedIn ? "Reading GitHub…" : "Sign in to see your repositories.")
             } else if entries.isEmpty {
                 message(filter == .inbox && dashboard.search.isEmpty && account.problem == nil && isAllClear ? "Nothing needs you" : "Nothing here")
             } else {
@@ -193,21 +203,8 @@ struct DashboardView: View {
         let repo = account.snapshot?.repos.first { $0.id == entry.repo }
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    IconTile(symbol: entry.symbol, color: entry.color, size: 44).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(repo?.name ?? entry.title).font(.title2.bold()).textSelection(.enabled)
-                        Text(repo.map(status) ?? "\(entry.repo) · \(entry.note)").foregroundStyle(.secondary)
-                        HStack {
-                            Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
-                            muteButton(entry.repo)
-                        }
-                        .padding(.top, 4)
-                    }
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .card()
+                header(entry, title: repo?.name ?? entry.title,
+                       subtitle: repo.map(status) ?? "\(entry.repo) · \(entry.note)")
                 if let repo {
                     checks(repo)
                     section("Security alerts") {
@@ -240,6 +237,46 @@ struct DashboardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
+    }
+
+    private func detail(_ entry: Entry, _ pr: PullRequest) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header(entry, title: pr.title.isEmpty ? pr.label : pr.title,
+                       subtitle: "\(pr.repo) #\(String(pr.number))\(pr.author.isEmpty ? "" : " by \(pr.author)")")
+                section("Status") {
+                    let state = look(Check(name: "", state: pr.checks))
+                    Label {
+                        Text("Checks: \(state.label.lowercased())")
+                    } icon: {
+                        Image(systemName: state.symbol).foregroundStyle(state.color)
+                    }
+                    if pr.hasConflicts { Text("Has merge conflicts") }
+                    if pr.changesRequested { Text("Changes requested") }
+                    Text(entry.note).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+    }
+
+    private func header(_ entry: Entry, title: String, subtitle: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            IconTile(symbol: entry.symbol, color: entry.color, size: 44).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.title2.bold()).textSelection(.enabled)
+                Text(subtitle).foregroundStyle(.secondary)
+                HStack {
+                    Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
+                    muteButton(entry.repo)
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
     private func checks(_ repo: Repo) -> some View {

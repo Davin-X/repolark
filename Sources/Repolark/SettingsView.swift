@@ -3,10 +3,16 @@ import SwiftUI
 
 struct SettingsView: View {
     let account: Account
+    @AppStorage("appearance") private var appearance = Appearance.system
 
     var body: some View {
         Form {
-            Section {
+            Section("General") {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { appearance.apply() }
                 Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
                 if account.notificationsOff {
                     Text("Notifications are off. Turn them on in System Settings.").foregroundStyle(.secondary)
@@ -36,7 +42,7 @@ struct SettingsView: View {
                 }
             }
             if account.isSignedIn {
-                Section {
+                Section("Account") {
                     LabeledContent(account.snapshot.map { "Signed in as @\($0.account)" } ?? "Signed in") {
                         Button("Sign Out") { account.signOut() }
                     }
@@ -45,7 +51,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .tint(.rlAccent)
-        .frame(width: 460, height: 420)
+        .frame(width: 460, height: 460)
         .onAppear { account.checkLoginItem() }
     }
 }

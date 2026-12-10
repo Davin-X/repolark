@@ -52,7 +52,8 @@ import ServiceManagement
 
     /// Called when the menu opens.
     func refreshIfStale() {
-        guard updated.map({ $0.timeIntervalSinceNow < -60 }) ?? false else { return }
+        // No date means the first load failed, so that is stale too.
+        guard updated.map({ $0.timeIntervalSinceNow < -60 }) ?? true else { return }
         Task { await refresh() }
     }
 

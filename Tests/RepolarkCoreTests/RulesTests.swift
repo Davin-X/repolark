@@ -150,6 +150,17 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(Menu(quiet).badge, 0)
     }
 
+    func testOrganizationReposDoNotAskForEveryPullRequest() {
+        func pull(_ number: Int, mine: Bool) -> PullRequest {
+            PullRequest(repo: "org/a", number: number, url: URL(string: "https://example.com/org/\(number)")!,
+                        isMine: mine, hasConflicts: true)
+        }
+        let shared = Repo(id: "org/a", url: url, pullRequests: [pull(1, mine: false), pull(2, mine: true)])
+        let snapshot = Snapshot(account: "me", repos: [shared], inbox: Inbox(mineElsewhere: [pull(2, mine: true)]))
+        XCTAssertEqual(Menu(snapshot).needsYou.map(\.title), ["a #2"], "only mine, and only once")
+        XCTAssertEqual(snapshot.pullRequest(at: pull(1, mine: false).url)?.number, 1)
+    }
+
     func testSummaryLine() {
         let url = URL(string: "https://github.com/me/a")!
         let broken = Repo(id: "me/a", url: url, checks: .failing)
@@ -167,8 +178,9 @@ final class HealthTests: XCTestCase {
             Repo(id: "a/unknown-alerts", url: url, checks: .passing),
             Repo(id: "a/no-checks", url: url),
             Repo(id: "a/red", url: url, checks: .failing),
+            Repo(id: "a/busy", url: url, checks: .running),
         ], inbox: nil)
-        XCTAssertEqual(snapshot.health.map(\.health), [.broken, .healthy, .unknown])
-        XCTAssertEqual(snapshot.health.map(\.count), [1, 1, 2])
+        XCTAssertEqual(snapshot.health.map(\.health), [.broken, .running, .healthy, .noChecks, .unknown])
+        XCTAssertEqual(snapshot.health.map(\.count), [1, 1, 1, 1, 1])
     }
 }

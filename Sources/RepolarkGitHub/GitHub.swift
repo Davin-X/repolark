@@ -113,7 +113,7 @@ public enum GitHub {
 
     private static let reposQuery = """
     query($cursor: String) { viewer { login avatarUrl(size: 96)
-      repositories(first: 50, after: $cursor, ownerAffiliations: OWNER, isArchived: false, orderBy: {field: PUSHED_AT, direction: DESC}) {
+      repositories(first: 50, after: $cursor, affiliations: [OWNER, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, ORGANIZATION_MEMBER], isArchived: false, orderBy: {field: PUSHED_AT, direction: DESC}) {
         pageInfo { hasNextPage endCursor }
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
           vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity } } }
@@ -128,8 +128,8 @@ public enum GitHub {
 
     private static let inboxQuery = """
     query {
-      reviews: search(type: ISSUE, first: 30, query: "is:open is:pr archived:false review-requested:@me") { issueCount nodes { ... on PullRequest { \(prFields) } } }
-      elsewhere: search(type: ISSUE, first: 30, query: "is:open is:pr archived:false author:@me -user:@me") { issueCount nodes { ... on PullRequest { \(prFields) } } }
+      reviews: search(type: ISSUE, first: 100, query: "is:open is:pr archived:false review-requested:@me") { issueCount nodes { ... on PullRequest { \(prFields) } } }
+      elsewhere: search(type: ISSUE, first: 100, query: "is:open is:pr archived:false author:@me -user:@me") { issueCount nodes { ... on PullRequest { \(prFields) } } }
     }
     """
 

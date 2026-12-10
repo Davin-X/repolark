@@ -8,7 +8,9 @@ extension Health {
         case .attention: (.rlWarning, "Worth a look")
         case .pullRequests: (.blue, "Open pull requests")
         case .healthy: (.rlGood, "Healthy")
-        case .unknown: (.gray, "Running or unknown")
+        case .running: (.purple, "Running")
+        case .noChecks: (.gray, "No CI")
+        case .unknown: (.brown, "Unknown")
         }
     }
 }
