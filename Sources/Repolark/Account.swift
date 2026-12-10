@@ -12,6 +12,12 @@ import RepolarkGitHub
     private(set) var isSignedIn = false
     private(set) var isBusy = false
     let isDemo: Bool
+    private(set) var notificationsOff = false
+    /// "owner/name" of the repositories you do not want to hear about.
+    private(set) var muted = Set(UserDefaults.standard.stringArray(forKey: "muted") ?? [])
+
+    /// What to show and count.
+    var visible: Snapshot? { snapshot?.muting(muted) }
 
     private var token: GitHub.Token?
     private var work: Task<Void, Never>?
@@ -70,6 +76,8 @@ import RepolarkGitHub
         work?.cancel()
         session += 1
         Keychain.delete()
+        // The next account starts fresh, without a burst of notifications.
+        UserDefaults.standard.removeObject(forKey: "seen")
         token = nil
         snapshot = nil
         updated = nil
@@ -93,6 +101,7 @@ import RepolarkGitHub
             let fresh = try await GitHub.snapshot(current)
             guard started == session else { return }
             snapshot = fresh
+            announce(fresh)
             updated = Date()
             problem = nil
         } catch is GitHub.SignedOut {
@@ -105,7 +114,23 @@ import RepolarkGitHub
         }
     }
 
+    func setMuted(_ repo: String, _ isMuted: Bool) {
+        if isMuted { muted.insert(repo) } else { muted.remove(repo) }
+        if !isDemo { UserDefaults.standard.set(muted.sorted(), forKey: "muted") }
+    }
+
+    private func announce(_ fresh: Snapshot) {
+        let seen = UserDefaults.standard.stringArray(forKey: "seen").map(Set.init)
+        // Muted repositories are remembered too, so unmuting one does not announce old news.
+        let found = news(in: fresh.repos, since: seen)
+        UserDefaults.standard.set(found.remember.sorted(), forKey: "seen")
+        for breakage in found.new where !muted.contains(breakage.repo) {
+            Notifier.shared.post(breakage)
+        }
+    }
+
     private func keepFresh() {
+        Task { notificationsOff = !(await Notifier.shared.allow()) }
         work = Task {
             while !Task.isCancelled {
                 await refresh()

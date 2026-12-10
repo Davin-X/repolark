@@ -10,10 +10,10 @@ struct MenuView: View {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let snapshot = account.snapshot {
+            if let snapshot = account.visible {
                 let menu = RepolarkCore.Menu(snapshot)
                 // A long list scrolls instead of running off the screen.
-                if menu.broken.count + menu.running.count + menu.waiting.count > 6 {
+                if menu.broken.count + menu.running.count + menu.waiting.count + account.muted.count > 6 {
                     ScrollView { VStack(alignment: .leading, spacing: 12) { content(snapshot, menu) } }
                         .frame(height: 440)
                 } else {
@@ -95,6 +95,22 @@ struct MenuView: View {
             if menu.unknownAlerts > 0 { Text("Alerts unavailable in ^[\(menu.unknownAlerts) repo](inflect: true).") }
         }
         .font(.caption).foregroundStyle(.secondary)
+        if account.notificationsOff {
+            Text("Notifications are off. Turn them on in System Settings.").font(.caption).foregroundStyle(.secondary)
+        }
+        if !account.muted.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MUTED").font(.caption.bold()).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                ForEach(account.muted.sorted(), id: \.self) { repo in
+                    HStack {
+                        Text(repo).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Unmute") { account.setMuted(repo, false) }
+                            .controlSize(.small).accessibilityLabel("Unmute \(repo)")
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func section(_ title: String, _ rows: [Row]) -> some View {
@@ -118,6 +134,10 @@ struct MenuView: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    .help("Right-click to mute")
+                    .contextMenu {
+                        Button("Mute \(row.repo)") { account.setMuted(row.repo, true) }
+                    }
                 }
             }
         }

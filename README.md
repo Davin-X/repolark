@@ -2,7 +2,7 @@
 
 A Mac menu bar app that tells you first when something in your repositories needs you: a broken main branch, a serious security alert, a review request.
 
-**Status: early.** Sign in with GitHub from the menu bar. Notifications and muting are not built yet.
+**Status: early.** Sign in with GitHub from the menu bar. It notifies you when something newly breaks; right-click a repository to mute it.
 
 ## Try it
 

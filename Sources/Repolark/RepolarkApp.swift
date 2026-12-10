@@ -19,7 +19,7 @@ private struct MenuBarLabel: View {
     let account: Account
 
     var body: some View {
-        let badge = account.snapshot.map { RepolarkCore.Menu($0).badge } ?? 0
+        let badge = account.visible.map { RepolarkCore.Menu($0).badge } ?? 0
         Image(nsImage: birdIcon(singing: badge > 0)).accessibilityLabel("Repolark, \(badge) need you")
         if badge > 0 { Text("\(badge)") }
     }
