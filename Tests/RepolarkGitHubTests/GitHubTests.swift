@@ -18,6 +18,13 @@ final class GitHubTests: XCTestCase {
 
     private func alerts(_ data: Data) throws -> Alerts { try GitHub.parseRepos(data).repos[0].alerts }
 
+    func testAvatarIsOptional() throws {
+        XCTAssertNil(try GitHub.parseRepos(page(repo())).avatar)
+        let data = String(decoding: page(repo()), as: UTF8.self)
+            .replacingOccurrences(of: #""login":"me","#, with: #""login":"me","avatarUrl":"https://example.com/me.png","#)
+        XCTAssertEqual(try GitHub.parseRepos(Data(data.utf8)).avatar?.absoluteString, "https://example.com/me.png")
+    }
+
     func testAlerts() throws {
         XCTAssertEqual(try alerts(page(repo())), .zero)
         let two = #"{"totalCount":2,"nodes":[{"securityVulnerability":{"severity":"LOW"}},{"securityVulnerability":{"severity":"CRITICAL"}}]}"#

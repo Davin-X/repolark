@@ -41,6 +41,8 @@ public struct Menu: Sendable {
     public private(set) var badge = 0
     /// False when anything needs you, or part of the answer is missing.
     public private(set) var isAllClear = false
+    /// One line for the top of the menu.
+    public private(set) var summary = ""
 
     public init(_ snapshot: Snapshot) {
         for repo in snapshot.repos {
@@ -74,6 +76,14 @@ public struct Menu: Sendable {
         broken = broken.filter { $0.kind == .broken } + broken.filter { $0.kind != .broken }
         badge = broken.filter { $0.kind == .broken }.count + (snapshot.inbox?.reviewRequestCount ?? 0)
         isAllClear = broken.isEmpty && waiting.isEmpty && snapshot.inbox != nil && badge == 0 && unknownAlerts == 0
+
+        let red = broken.filter { $0.kind == .broken }.count
+        let toReview = snapshot.inbox?.reviewRequestCount ?? 0
+        var parts: [String] = []
+        if red > 0 { parts.append("\(red) broken") }
+        if toReview > 0 { parts.append("\(toReview) to review") }
+        parts.append("\(snapshot.repos.count) repo\(snapshot.repos.count == 1 ? "" : "s")")
+        summary = parts.joined(separator: " · ")
     }
 
     private mutating func addRunning(_ pr: PullRequest) {

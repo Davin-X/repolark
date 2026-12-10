@@ -112,7 +112,7 @@ public enum GitHub {
     // MARK: Fetch
 
     private static let reposQuery = """
-    query($cursor: String) { viewer { login
+    query($cursor: String) { viewer { login avatarUrl(size: 96)
       repositories(first: 50, after: $cursor, ownerAffiliations: OWNER, isArchived: false, orderBy: {field: PUSHED_AT, direction: DESC}) {
         pageInfo { hasNextPage endCursor }
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
@@ -139,10 +139,12 @@ public enum GitHub {
     public static func snapshot(_ token: Token) async throws -> Snapshot {
         var repos: [Repo] = []
         var account = ""
+        var avatar: URL?
         var cursor: String?
         repeat {
             let page = try parseRepos(await graphQL(reposQuery, cursor: cursor, token: token))
             account = page.account
+            avatar = page.avatar
             repos += page.repos
             cursor = page.next
         } while cursor != nil
@@ -155,7 +157,7 @@ public enum GitHub {
         } catch {
             // The repositories are still worth showing; the menu says reviews were not checked.
         }
-        return Snapshot(account: account, repos: repos, inbox: inbox)
+        return Snapshot(account: account, repos: repos, inbox: inbox, avatar: avatar)
     }
 
     private static func graphQL(_ query: String, cursor: String?, token: Token) async throws -> Data {
@@ -172,7 +174,7 @@ public enum GitHub {
 
     // MARK: Translation
 
-    static func parseRepos(_ data: Data) throws -> (account: String, repos: [Repo], next: String?) {
+    static func parseRepos(_ data: Data) throws -> (account: String, avatar: URL?, repos: [Repo], next: String?) {
         let reply = try JSONDecoder().decode(Reply<ReposData>.self, from: data)
         let errors = reply.errors ?? []
         // Alerts may be refused per repository. Any other error means the answer has holes.
@@ -194,7 +196,7 @@ public enum GitHub {
                         pullRequests: node.pullRequests.nodes.compactMap { $0?.pullRequest(account: viewer.login) })
         }
         let page = viewer.repositories.pageInfo
-        return (viewer.login, repos, page.hasNextPage ? page.endCursor : nil)
+        return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
     }
 
     /// nil when any part is missing: a partial inbox must not read as "nothing waiting".
@@ -282,6 +284,7 @@ private struct PRNode: Decodable {
 private struct ReposData: Decodable {
     struct Viewer: Decodable {
         var login: String
+        var avatarUrl: URL?
         var repositories: Repositories
     }
     struct Repositories: Decodable {

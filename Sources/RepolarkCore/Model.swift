@@ -99,8 +99,10 @@ public struct Snapshot: Sendable {
     public var repos: [Repo]
     /// nil when it could not be fetched.
     public var inbox: Inbox?
+    public var avatar: URL?
 
-    public init(account: String, repos: [Repo], inbox: Inbox?) {
+    public init(account: String, repos: [Repo], inbox: Inbox?, avatar: URL? = nil) {
+        self.avatar = avatar
         self.account = account
         self.repos = repos
         self.inbox = inbox

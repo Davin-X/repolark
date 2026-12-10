@@ -80,4 +80,12 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(snapshot.repos(.healthy, matching: "ze").map(\.name), ["Zed"])
         XCTAssertEqual(snapshot.repos(.withPullRequests).count, 0)
     }
+
+    func testSummaryLine() {
+        let url = URL(string: "https://github.com/me/a")!
+        let broken = Repo(id: "me/a", url: url, checks: .failing)
+        XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [broken], inbox: nil)).summary, "1 broken · 1 repo")
+        let inbox = Inbox(reviewRequestCount: 2)
+        XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [], inbox: inbox)).summary, "2 to review · 0 repos")
+    }
 }

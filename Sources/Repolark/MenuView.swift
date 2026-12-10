@@ -90,10 +90,17 @@ struct MenuView: View {
         Label {
             VStack(alignment: .leading) {
                 Text("@\(snapshot.account)").font(.headline)
-                Text("^[\(snapshot.repos.count) repo](inflect: true) watched").font(.caption).foregroundStyle(.secondary)
+                Text(menu.summary).font(.caption).foregroundStyle(.secondary)
             }
         } icon: {
-            Image(systemName: "person.crop.circle.fill").font(.largeTitle).foregroundStyle(.secondary)
+            AsyncImage(url: snapshot.avatar) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+            }
+            .frame(width: 32, height: 32)
+            .clipShape(.circle)
+            .accessibilityHidden(true)
         }
         // Old data must not claim all is well.
         if menu.isAllClear && account.problem == nil {
