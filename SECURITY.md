@@ -12,4 +12,4 @@ Only the latest version gets fixes.
 - Tokens are stored in the macOS Keychain.
 - It talks only to the services you connect. No server of ours, no telemetry.
 
-Sign-in is not built yet; these are the rules it has to meet.
+Sign-in uses a GitHub App with read-only permissions: Checks, Commit statuses, Contents, Dependabot alerts, Pull requests and Metadata.

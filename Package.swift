@@ -7,7 +7,9 @@ let package = Package(
     targets: [
         // Model and rules. No UI, no network, no service-specific code.
         .target(name: "RepolarkCore"),
-        .executableTarget(name: "Repolark", dependencies: ["RepolarkCore"]),
+        .target(name: "RepolarkGitHub", dependencies: ["RepolarkCore"]),
+        .executableTarget(name: "Repolark", dependencies: ["RepolarkCore", "RepolarkGitHub"]),
         .testTarget(name: "RepolarkCoreTests", dependencies: ["RepolarkCore"]),
+        .testTarget(name: "RepolarkGitHubTests", dependencies: ["RepolarkGitHub"]),
     ]
 )

@@ -2,24 +2,75 @@ import RepolarkCore
 import SwiftUI
 
 struct MenuView: View {
-    let snapshot: Snapshot?
+    let account: Account
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let snapshot {
-                content(snapshot, RepolarkCore.Menu(snapshot))
+            if let problem = account.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let snapshot = account.snapshot {
+                let menu = RepolarkCore.Menu(snapshot)
+                // A long list scrolls instead of running off the screen.
+                if menu.broken.count + menu.running.count + menu.waiting.count > 6 {
+                    ScrollView { VStack(alignment: .leading, spacing: 12) { content(snapshot, menu) } }
+                        .frame(height: 440)
+                } else {
+                    content(snapshot, menu)
+                }
+            } else if let code = account.code {
+                signingIn(code.userCode)
+            } else if account.isSignedIn {
+                if account.isBusy { ProgressView("Reading GitHub…").frame(maxWidth: .infinity).padding() }
             } else {
-                ContentUnavailableView("Not signed in", systemImage: "bird",
-                                       description: Text("GitHub sign-in is not built yet."))
+                signedOut
             }
             Divider()
             HStack {
+                if let updated = account.updated {
+                    Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Button("Quit Repolark") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                if account.isSignedIn {
+                    Button("Refresh") { Task { await account.refresh() } }
+                        .keyboardShortcut("r").disabled(account.isBusy)
+                    Button("Sign Out") { account.signOut() }
+                }
+                Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
         }
         .padding(12)
         .frame(width: 340)
+    }
+
+    // A plain stack: ContentUnavailableView collapses to nothing in a menu bar window.
+    private var signedOut: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "bird").font(.largeTitle).foregroundStyle(.secondary)
+            Text("Not signed in").font(.headline)
+            Text("Repolark only reads. It never changes your repositories.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("Sign in with GitHub") { account.signIn() }.buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+    }
+
+    private func signingIn(_ code: String) -> some View {
+        VStack(spacing: 10) {
+            Text("Enter this code on GitHub").font(.headline)
+            Text(code).font(.system(.title, design: .monospaced).bold()).textSelection(.enabled)
+            Text("It is already copied. Waiting for you to approve…")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Open GitHub Again") { account.copyCodeAndOpenGitHub() }
+                Button("Cancel") { account.cancelSignIn() }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder private func content(_ snapshot: Snapshot, _ menu: RepolarkCore.Menu) -> some View {
@@ -31,7 +82,8 @@ struct MenuView: View {
         } icon: {
             Image(systemName: "person.crop.circle.fill").font(.largeTitle).foregroundStyle(.secondary)
         }
-        if menu.isAllClear {
+        // Old data must not claim all is well.
+        if menu.isAllClear && account.problem == nil {
             Label("Nothing needs you", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         }
         section("Broken", menu.broken)

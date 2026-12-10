@@ -6,7 +6,8 @@
 |---|---|---|
 | `Sources/RepolarkCore` | Common model and rules | No UI, no network, nothing specific to one service |
 | `Sources/Repolark` | SwiftUI menu bar app | Draws what Core decides; no rules of its own |
-| `Tests/RepolarkCoreTests` | Tests for every rule | A rule change comes with a test |
+| `Sources/RepolarkGitHub` | GitHub sign-in and fetch, returned as a `Snapshot` | Read-only; what it cannot read is "unavailable", never zero |
+| `Tests/` | Tests for the rules and the GitHub translation | A change comes with a test, using made-up data |
 | `docs/` | Design and decisions | Update `decisions.md` when you change course |
 
 A new service becomes its own target that returns a `Snapshot`. Nothing else should need to change.

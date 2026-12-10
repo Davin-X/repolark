@@ -10,7 +10,7 @@
 | 4 | Read-only | Proposed | Easier to trust; less damage if a token leaks |
 | 5 | No server, no telemetry | Proposed | Nothing to run, nothing to leak |
 | 6 | GitHub first, then GitLab, then Bitbucket | Proposed | One provider done well proves the model |
-| 7 | GitHub App with device flow | Proposed, needs the spike | Narrower access than the OAuth `repo` scope, which can also write |
+| 7 | GitHub App with device flow | Decided | Narrower access than the OAuth `repo` scope, which can also write |
 | 8 | Unknown alerts are never shown as zero | Proposed | A false "healthy" is the worst failure |
 | 9 | macOS 14 or later | Proposed | Same as the prototype |
 | 10 | Swift package: a UI-free core and a thin app | Proposed | Rules are testable; a new service touches nothing else |

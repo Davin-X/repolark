@@ -1,0 +1,81 @@
+import RepolarkCore
+import XCTest
+
+@testable import RepolarkGitHub
+
+final class GitHubTests: XCTestCase {
+    private func repo(alertsOn: Bool = true, alerts: String = #"{"totalCount":0,"nodes":[]}"#,
+                      state: String = "SUCCESS", pullRequests: String = "") -> String {
+        #"{"nameWithOwner":"me/a","url":"https://github.com/me/a","hasVulnerabilityAlertsEnabled":\#(alertsOn),"#
+            + #""vulnerabilityAlerts":\#(alerts),"defaultBranchRef":{"name":"main","target":{"statusCheckRollup":{"state":"\#(state)"}}},"#
+            + #""pullRequests":{"nodes":[\#(pullRequests)]}}"#
+    }
+
+    private func page(_ repo: String, errors: String = "[]", next: Bool = false) -> Data {
+        Data((#"{"data":{"viewer":{"login":"me","repositories":{"pageInfo":{"hasNextPage":\#(next),"endCursor":"c"},"#
+            + #""nodes":[\#(repo)]}}},"errors":\#(errors)}"#).utf8)
+    }
+
+    private func alerts(_ data: Data) throws -> Alerts { try GitHub.parseRepos(data).repos[0].alerts }
+
+    func testAlerts() throws {
+        XCTAssertEqual(try alerts(page(repo())), .zero)
+        let two = #"{"totalCount":2,"nodes":[{"securityVulnerability":{"severity":"LOW"}},{"securityVulnerability":{"severity":"CRITICAL"}}]}"#
+        XCTAssertEqual(try alerts(page(repo(alerts: two))), .open(count: 2, worst: .critical))
+    }
+
+    func testAlertsThatCannotBeReadAreNeverZero() throws {
+        XCTAssertEqual(try alerts(page(repo(alertsOn: false))), .unavailable)
+        XCTAssertEqual(try alerts(page(repo(alerts: "null"))), .unavailable)
+        let refused = #"[{"message":"no","path":["viewer","repositories","nodes",0,"vulnerabilityAlerts"]}]"#
+        XCTAssertEqual(try alerts(page(repo(), errors: refused)), .unavailable)
+    }
+
+    func testNotAllowedToAskWhetherAlertsAreOn() throws {
+        let refused = #"[{"message":"no","path":["viewer","repositories","nodes",0,"hasVulnerabilityAlertsEnabled"]}]"#
+        let data = String(decoding: page(repo(), errors: refused), as: UTF8.self)
+            .replacingOccurrences(of: #""hasVulnerabilityAlertsEnabled":true"#, with: #""hasVulnerabilityAlertsEnabled":null"#)
+        XCTAssertEqual(try alerts(Data(data.utf8)), .unavailable)
+    }
+
+    func testAnAnswerWithHolesFails() {
+        XCTAssertThrowsError(try GitHub.parseRepos(page(repo(), errors: #"[{"message":"timeout"}]"#)))
+        XCTAssertThrowsError(try GitHub.parseRepos(page("null")))
+        XCTAssertThrowsError(try GitHub.parseRepos(Data(#"{"errors":[{"message":"rate limit"}]}"#.utf8)))
+    }
+
+    func testRepoAndPullRequest() throws {
+        let pr = #"{"number":7,"url":"https://github.com/me/a/pull/7","mergeable":"UNKNOWN","reviewDecision":null,"#
+            + #""author":{"login":"dependabot"},"repository":{"nameWithOwner":"me/a"},"#
+            + #""commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"ERROR"}}}]}}"#
+        let result = try GitHub.parseRepos(page(repo(state: "PENDING", pullRequests: pr), next: true))
+        XCTAssertEqual(result.account, "me")
+        XCTAssertEqual(result.next, "c")
+        XCTAssertEqual(result.repos[0].checks, .running)
+        let found = result.repos[0].pullRequests[0]
+        XCTAssertTrue(found.isDependencyUpdate)
+        XCTAssertFalse(found.isMine)
+        XCTAssertFalse(found.hasConflicts)
+        XCTAssertEqual(found.checks, .failing)
+    }
+
+    func testInbox() {
+        let search = #"{"issueCount":31,"nodes":[]}"#
+        let data = #"{"reviews":\#(search),"elsewhere":\#(search)}"#
+        XCTAssertEqual(GitHub.parseInbox(Data(#"{"data":\#(data)}"#.utf8), account: "me")?.reviewRequestCount, 31)
+        XCTAssertNil(GitHub.parseInbox(Data(#"{"data":\#(data),"errors":[{"message":"no"}]}"#.utf8), account: "me"))
+        XCTAssertNil(GitHub.parseInbox(Data("{}".utf8), account: "me"))
+    }
+
+    func testToken() throws {
+        let now = Date(timeIntervalSince1970: 0)
+        func parse(_ json: String) throws -> GitHub.Poll { try GitHub.parseToken(Data(json.utf8), now: now) }
+        XCTAssertEqual(try parse(#"{"access_token":"a","refresh_token":"r","expires_in":60}"#),
+                       .signedIn(GitHub.Token(access: "a", refresh: "r", expires: now.addingTimeInterval(60))))
+        XCTAssertEqual(try parse(#"{"error":"authorization_pending"}"#), .wait)
+        XCTAssertEqual(try parse(#"{"error":"slow_down"}"#), .slowDown)
+        XCTAssertEqual(try parse(#"{"error":"access_denied"}"#), .failed("Sign-in was cancelled on GitHub."))
+        XCTAssertTrue(GitHub.Token(access: "a", expires: now).needsRefresh)
+        XCTAssertFalse(GitHub.Token(access: "a").needsRefresh)
+    }
+}
