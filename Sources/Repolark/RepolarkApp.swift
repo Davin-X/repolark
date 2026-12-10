@@ -4,6 +4,10 @@ import SwiftUI
 private let dockClicked = Notification.Name("dockClicked")
 
 private final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "")?.apply()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { NotificationCenter.default.post(name: dockClicked, object: nil) }
         return true
@@ -28,7 +32,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         Window("Repolark", id: "dashboard") {
             DashboardView(account: account, dashboard: dashboard)
         }
-        .defaultSize(width: 1000, height: 600)
+        .defaultSize(width: 1080, height: 700)
         Settings {
             SettingsView(account: account)
         }

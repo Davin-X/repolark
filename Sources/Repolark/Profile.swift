@@ -1,0 +1,85 @@
+import RepolarkCore
+import SwiftUI
+
+/// The top of the dashboard's sidebar: who you are and your totals.
+struct ProfilePanel: View {
+    let snapshot: Snapshot
+
+    var body: some View {
+        let pullRequests = snapshot.repos.reduce(0) { $0 + $1.pullRequests.count }
+        let alerts = snapshot.repos.reduce(0) { $0 + $1.alerts.count }
+        let unread = snapshot.repos.filter { $0.alerts == .unavailable }.count
+        VStack(spacing: 8) {
+            AsyncImage(url: snapshot.avatar) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(.circle)
+            .overlay(Circle().stroke(Color.rlAccent, lineWidth: 2))
+            .accessibilityHidden(true)
+            Link("@\(snapshot.account)", destination: URL(string: "https://github.com")!.appending(path: snapshot.account))
+                .font(.headline).foregroundStyle(.primary).lineLimit(1)
+            HStack(spacing: 0) {
+                total("\(snapshot.repos.count)", "repos")
+                total("\(pullRequests)", "open PRs")
+                // Alerts that could not be read are not zero: "–" for none read, "+" for some missing.
+                total(unread == 0 ? "\(alerts)" : unread == snapshot.repos.count ? "–" : "\(alerts)+", "alerts")
+                    .help(unread == 0 ? "Open security alerts" : "Alerts could not be read in \(unread) of your repositories")
+            }
+            .padding(.vertical, 8)
+            .card()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+    }
+
+    private func total(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 0) {
+            Text(value).font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+
+    var symbol: String {
+        switch self {
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max"
+        case .dark: "moon"
+        }
+    }
+
+    var next: Appearance { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
+
+    @MainActor func apply() {
+        NSApp.appearance = switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+/// Cycles system, light and dark.
+struct ThemeButton: View {
+    @AppStorage("appearance") private var appearance = Appearance.system
+
+    var body: some View {
+        Button {
+            appearance = appearance.next
+            appearance.apply()
+        } label: {
+            Image(systemName: appearance.symbol)
+        }
+        .buttonStyle(.borderless)
+        .help("Theme: \(appearance.rawValue). Click to change.")
+        .accessibilityLabel("Theme: \(appearance.rawValue)")
+    }
+}

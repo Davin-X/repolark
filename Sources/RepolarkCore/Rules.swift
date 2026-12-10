@@ -66,10 +66,7 @@ public struct Menu: Sendable {
                     why.append(repo.failedChecks.prefix(2).map(\.name).joined(separator: ", ") + (more > 0 ? " +\(more)" : ""))
                 }
             }
-            if case .open(let count, let worst) = repo.alerts, count > 0 {
-                let serious = repo.alerts.isSerious ? ", \(worst == .critical ? "critical" : "high")" : ""
-                why.append("\(count) alert\(count == 1 ? "" : "s")\(serious)")
-            }
+            if repo.alerts.count > 0 { why.append(repo.alerts.summary) }
             if !why.isEmpty {
                 let failedRun = repo.failedChecks.compactMap(\.url).first
                 let url = repo.checks == .failing
@@ -85,7 +82,7 @@ public struct Menu: Sendable {
             for pr in repo.pullRequests where !reviewURLs.contains(pr.url) {
                 if pr.isDependencyUpdate {
                     dependencyUpdates += 1
-                    if let note = trouble(pr) {
+                    if let note = pr.trouble {
                         stuckUpdates.append(Row(kind: .warning, title: pr.label, note: note, url: pr.url, repo: pr.repo))
                     } else if pr.checks != .running {
                         updatesReady += 1
@@ -93,14 +90,14 @@ public struct Menu: Sendable {
                 } else if !pr.isMine {
                     let from = pr.author.isEmpty ? "pull request" : "from \(pr.author)"
                     pulls.append(Row(kind: .pullRequest, title: pr.label,
-                                     note: [from, trouble(pr)].compactMap { $0 }.joined(separator: " · "), url: pr.url, repo: pr.repo))
-                } else if let note = trouble(pr) {
+                                     note: [from, pr.trouble].compactMap { $0 }.joined(separator: " · "), url: pr.url, repo: pr.repo))
+                } else if let note = pr.trouble {
                     pulls.append(Row(kind: .warning, title: pr.label, note: note, url: pr.url, repo: pr.repo))
                 }
             }
         }
         for pr in snapshot.inbox?.mineElsewhere ?? [] {
-            if let note = trouble(pr) {
+            if let note = pr.trouble {
                 pulls.append(Row(kind: .warning, title: pr.label, note: note, url: pr.url, repo: pr.repo))
             }
         }
@@ -114,11 +111,24 @@ public struct Menu: Sendable {
         summary = badge > 0 ? "\(badge) need\(badge == 1 ? "s" : "") you · \(repos)" : repos
     }
 
-    private func trouble(_ pr: PullRequest) -> String? {
-        if pr.hasConflicts { "conflicts" }
-        else if pr.checks == .failing { "checks failing" }
-        else if pr.changesRequested { "changes requested" }
+}
+
+extension PullRequest {
+    /// What is wrong with it, if anything.
+    public var trouble: String? {
+        if hasConflicts { "conflicts" }
+        else if checks == .failing { "checks failing" }
+        else if changesRequested { "changes requested" }
         else { nil }
+    }
+}
+
+extension Alerts {
+    /// "2 alerts, high"
+    public var summary: String {
+        guard case .open(let count, let worst) = self else { return "Unavailable" }
+        let serious = isSerious ? ", \(worst == .critical ? "critical" : "high")" : ""
+        return "\(count) alert\(count == 1 ? "" : "s")\(serious)"
     }
 }
 
@@ -261,4 +271,28 @@ public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Se
         remember.formUnion(seen?.filter { $0 == "reviews" || $0.hasPrefix("review ") } ?? [])
     }
     return (new, remember)
+}
+
+/// The overview's breakdown of repositories.
+public enum Health: CaseIterable, Sendable {
+    case broken, attention, pullRequests, healthy, unknown
+}
+
+extension Snapshot {
+    /// How many repositories of each kind, leaving out empty kinds. Only a known healthy one counts as healthy.
+    public var health: [(health: Health, count: Int)] {
+        let kinds = repos.map { repo -> Health in
+            switch repo.state {
+            case .broken: .broken
+            case .check: .attention
+            case .pullRequestsOpen: .pullRequests
+            case .healthy: .healthy
+            case .running, .incomplete, .alertsUnknown, .noChecks: .unknown
+            }
+        }
+        return Health.allCases.compactMap { health in
+            let count = kinds.filter { $0 == health }.count
+            return count > 0 ? (health, count) : nil
+        }
+    }
 }

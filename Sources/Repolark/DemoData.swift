@@ -16,6 +16,9 @@ extension Snapshot {
             ]),
             Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 2, worst: .high)),
             Repo(id: "octocat/mobile", url: url("mobile"), checks: .running),
+            Repo(id: "octocat/docs-site", url: url("docs-site"), checks: .passing, alerts: .zero),
+            Repo(id: "octocat/design-system", url: url("design-system"), checks: .passing, alerts: .zero),
+            Repo(id: "octocat/infra", url: url("infra"), checks: .passing, alerts: .zero),
         ], inbox: Inbox(reviewRequests: [PullRequest(repo: "octocat/docs", number: 7, url: url("docs/pull/7"))]))
     }
 }

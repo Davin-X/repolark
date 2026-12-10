@@ -9,7 +9,7 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let problem = account.problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let snapshot = account.visible {
@@ -47,6 +47,7 @@ struct MenuView: View {
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 .keyboardShortcut("d")
+                .buttonStyle(AccentButtonStyle())
                 Spacer()
                 Button("Settings…") {
                     NSApp.activate(ignoringOtherApps: true)
@@ -58,6 +59,8 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: 340)
+        .background(Color.rlBackground)
+        .tint(.rlAccent)
         .onAppear {
             account.checkLoginItem()
             account.refreshIfStale()
@@ -71,7 +74,7 @@ struct MenuView: View {
             Text("Not signed in").font(.headline)
             Text("Repolark only reads. It never changes your repositories.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("Sign in with GitHub") { account.signIn() }.buttonStyle(.borderedProminent)
+            Button("Sign In with GitHub") { account.signIn() }.buttonStyle(AccentButtonStyle())
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
@@ -108,16 +111,19 @@ struct MenuView: View {
             .clipShape(.circle)
             .accessibilityHidden(true)
         }
+        if !snapshot.health.isEmpty {
+            HealthBar(parts: snapshot.health).padding(10).card()
+        }
         // Old data must not claim all is well.
         if menu.isAllClear && account.problem == nil {
-            Label("Nothing needs you", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            Label("Nothing needs you", systemImage: "checkmark.circle.fill").foregroundStyle(Color.rlGood)
         }
         section("Needs you", menu.needsYou)
         if menu.dependencyUpdates > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 header("Dependency updates")
                 Link(destination: updatesPage(snapshot.account)) {
-                    card("shippingbox.fill", .secondary, "^[\(menu.dependencyUpdates) update](inflect: true)",
+                    card(("shippingbox.fill", .secondary, "Dependency updates"), "^[\(menu.dependencyUpdates) update](inflect: true)",
                          "\(menu.updatesReady) ready to merge · \(menu.stuckUpdates.count) failing")
                 }
                 .buttonStyle(.plain)
@@ -147,13 +153,13 @@ struct MenuView: View {
     }
 
     private func header(_ title: String) -> some View {
-        Text(title.uppercased()).font(.caption.bold()).foregroundStyle(.secondary)
+        Text(title).font(.caption.bold()).foregroundStyle(.secondary)
             .accessibilityAddTraits(.isHeader)
     }
 
     private func link(_ row: Row) -> some View {
         Link(destination: row.url) {
-            card(symbol(row.kind), color(row.kind), LocalizedStringKey(row.title), row.note)
+            card(row.kind.look, LocalizedStringKey(row.title), row.note)
         }
         .buttonStyle(.plain)
         .help("\(row.note)\nRight-click to mute")
@@ -162,19 +168,21 @@ struct MenuView: View {
         }
     }
 
-    private func card(_ symbol: String, _ color: Color, _ title: LocalizedStringKey, _ note: String) -> some View {
+    private func card(_ look: (symbol: String, color: Color, label: String), _ title: LocalizedStringKey, _ note: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(color).frame(width: 18)
+            IconTile(symbol: look.symbol, color: look.color)
+                .accessibilityLabel(look.label)
             VStack(alignment: .leading) {
                 Text(title).fontWeight(.semibold)
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
+        .accessibilityElement(children: .combine)
         .padding(8)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        .card()
         .contentShape(.rect)
     }
 
@@ -183,21 +191,16 @@ struct MenuView: View {
         page.queryItems = [URLQueryItem(name: "q", value: "is:open is:pr user:\(account) author:app/dependabot author:app/renovate")]
         return page.url!
     }
+}
 
-    private func symbol(_ kind: Row.Kind) -> String {
-        switch kind {
-        case .broken: "xmark.octagon.fill"
-        case .warning: "exclamationmark.triangle.fill"
-        case .review: "arrow.up.right.circle.fill"
-        case .pullRequest: "arrow.triangle.pull"
-        }
-    }
-
-    private func color(_ kind: Row.Kind) -> Color {
-        switch kind {
-        case .broken: .red
-        case .warning: .orange
-        case .review, .pullRequest: .blue
+/// One look per kind of row, shared by the menu and the dashboard.
+extension Row.Kind {
+    var look: (symbol: String, color: Color, label: String) {
+        switch self {
+        case .broken: ("xmark.octagon.fill", .red, "Broken")
+        case .warning: ("exclamationmark.triangle.fill", .rlWarning, "Warning")
+        case .review: ("arrow.up.right.circle.fill", .blue, "Review")
+        case .pullRequest: ("arrow.triangle.pull", .blue, "Pull request")
         }
     }
 }

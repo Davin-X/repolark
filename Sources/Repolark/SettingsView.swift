@@ -44,6 +44,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .tint(.rlAccent)
         .frame(width: 460, height: 420)
         .onAppear { account.checkLoginItem() }
     }

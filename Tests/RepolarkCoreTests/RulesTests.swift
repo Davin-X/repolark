@@ -158,3 +158,17 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [], inbox: inbox)).summary, "2 need you · 0 repos")
     }
 }
+
+final class HealthTests: XCTestCase {
+    func testOnlyKnownHealthyReposCountAsHealthy() {
+        let url = URL(string: "https://example.com")!
+        let snapshot = Snapshot(account: "a", repos: [
+            Repo(id: "a/ok", url: url, checks: .passing, alerts: .zero),
+            Repo(id: "a/unknown-alerts", url: url, checks: .passing),
+            Repo(id: "a/no-checks", url: url),
+            Repo(id: "a/red", url: url, checks: .failing),
+        ], inbox: nil)
+        XCTAssertEqual(snapshot.health.map(\.health), [.broken, .healthy, .unknown])
+        XCTAssertEqual(snapshot.health.map(\.count), [1, 1, 2])
+    }
+}
