@@ -117,7 +117,9 @@ public enum GitHub {
         pageInfo { hasNextPage endCursor }
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
           vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity } } }
-          defaultBranchRef { name target { ... on Commit { statusCheckRollup { state } } } }
+          defaultBranchRef { name target { ... on Commit { committedDate statusCheckRollup { state
+            contexts(first: 50) { nodes { ... on CheckRun { name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
+          } } } }
           pullRequests(states: OPEN, first: 50) { nodes { \(prFields) } }
         }
       }
@@ -177,10 +179,12 @@ public enum GitHub {
     static func parseRepos(_ data: Data) throws -> (account: String, avatar: URL?, repos: [Repo], next: String?) {
         let reply = try JSONDecoder().decode(Reply<ReposData>.self, from: data)
         let errors = reply.errors ?? []
-        // Alerts may be refused per repository. Any other error means the answer has holes.
-        if let other = errors.first(where: { !$0.isAboutAlerts }) { throw Failure(other.message) }
+        // A refusal inside one repository only marks that repository. Anything else means the answer has holes.
+        if let other = errors.first(where: { $0.repoIndex == nil }) { throw Failure(other.message) }
         guard let viewer = reply.data?.viewer else { throw Failure("GitHub sent no data.") }
-        let refused = Set(errors.compactMap(\.repoIndex))
+        let refused = Set(errors.filter(\.isAboutAlerts).compactMap(\.repoIndex))
+        // Missing check names lose detail, not the answer.
+        let incomplete = Set(errors.filter { !$0.isAboutAlerts && !$0.isAboutOneCheck }.compactMap(\.repoIndex))
         let repos = try viewer.repositories.nodes.enumerated().map { index, node in
             guard let node else { throw Failure("GitHub left out a repository.") }
             var alerts = Alerts.unavailable
@@ -189,11 +193,15 @@ public enum GitHub {
                 let worst = found.nodes.compactMap { severity($0?.securityVulnerability.severity) }.max()
                 alerts = .open(count: found.totalCount, worst: worst)
             }
+            let commit = node.defaultBranchRef?.target
             return Repo(id: node.nameWithOwner, url: node.url,
                         defaultBranch: node.defaultBranchRef?.name ?? "main",
-                        checks: checks(node.defaultBranchRef?.target?.statusCheckRollup?.state),
+                        checks: checks(commit?.statusCheckRollup?.state),
                         alerts: alerts,
-                        pullRequests: node.pullRequests.nodes.compactMap { $0?.pullRequest(account: viewer.login) })
+                        pullRequests: node.pullRequests.nodes.compactMap { $0?.pullRequest(account: viewer.login) },
+                        failedChecks: commit?.statusCheckRollup?.contexts?.nodes.compactMap { $0?.failed } ?? [],
+                        failingSince: commit?.committedDate.flatMap { ISO8601DateFormatter().date(from: $0) },
+                        isIncomplete: incomplete.contains(index))
         }
         let page = viewer.repositories.pageInfo
         return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
@@ -239,9 +247,18 @@ private struct GraphQLError: Decodable {
     var message: String
     var path: [PathPart]?
 
-    var isAboutAlerts: Bool { path?.contains { ["vulnerabilityAlerts", "hasVulnerabilityAlertsEnabled"].contains($0.text) } ?? false }
-    /// In ["viewer", "repositories", "nodes", 3, …] this is 3.
-    var repoIndex: Int? { path.flatMap { $0.count > 3 ? Int($0[3].text) : nil } }
+    var isAboutAlerts: Bool { isAbout("vulnerabilityAlerts") || isAbout("hasVulnerabilityAlertsEnabled") }
+    func isAbout(_ field: String) -> Bool { path?.contains { $0.text == field } ?? false }
+    /// Inside one item of the check list. A refusal of the whole list also takes the check state with it.
+    var isAboutOneCheck: Bool {
+        guard let path, let list = path.firstIndex(where: { $0.text == "contexts" }) else { return false }
+        return path.count > list + 2
+    }
+    /// In ["viewer", "repositories", "nodes", 3, …] this is 3. A refusal of the whole node has nothing after it.
+    var repoIndex: Int? {
+        guard let path, path.count > 4, path[1].text == "repositories" else { return nil }
+        return Int(path[3].text)
+    }
 }
 
 private struct PathPart: Decodable {
@@ -253,8 +270,32 @@ private struct PathPart: Decodable {
 }
 
 private struct Nodes<Node: Decodable>: Decodable { var nodes: [Node?] }
-private struct Rollup: Decodable { var state: String }
-private struct CommitNode: Decodable { var statusCheckRollup: Rollup? }
+private struct Rollup: Decodable {
+    var state: String
+    var contexts: Nodes<Context>?
+}
+private struct CommitNode: Decodable {
+    var committedDate: String?
+    var statusCheckRollup: Rollup?
+}
+
+/// A check run has name and conclusion; a commit status has context and state.
+private struct Context: Decodable {
+    var name: String?
+    var conclusion: String?
+    var detailsUrl: String?
+    var context: String?
+    var state: String?
+    var targetUrl: String?
+
+    var failed: FailedCheck? {
+        let bad = ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"]
+        guard bad.contains(conclusion ?? state ?? ""), let title = name ?? context else { return nil }
+        // Any CI service can set this link, so only web pages are opened.
+        let url = (detailsUrl ?? targetUrl).flatMap { URL(string: $0) }
+        return FailedCheck(name: title, url: url?.scheme == "https" ? url : nil)
+    }
+}
 
 private struct PRNode: Decodable {
     struct Author: Decodable { var login: String }
@@ -273,11 +314,11 @@ private struct PRNode: Decodable {
     func pullRequest(account: String) -> PullRequest {
         PullRequest(repo: repository.nameWithOwner, number: number, url: url,
                     isMine: author?.login == account,
-                    isDependencyUpdate: author?.login == "dependabot",
+                    isDependencyUpdate: ["dependabot", "renovate"].contains(author?.login),
                     checks: GitHub.checks(commits.nodes.first??.commit.statusCheckRollup?.state),
                     hasConflicts: mergeable == "CONFLICTING",
                     changesRequested: reviewDecision == "CHANGES_REQUESTED",
-                    title: title ?? "")
+                    title: title ?? "", author: author?.login ?? "")
     }
 }
 

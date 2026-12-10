@@ -6,7 +6,13 @@ extension Snapshot {
     static var demo: Snapshot {
         func url(_ path: String) -> URL { URL(string: "https://github.com/octocat/\(path)")! }
         return Snapshot(account: "octocat", repos: [
-            Repo(id: "octocat/api-server", url: url("api-server"), checks: .failing, alerts: .zero),
+            Repo(id: "octocat/api-server", url: url("api-server"), checks: .failing, alerts: .zero,
+                 failedChecks: [FailedCheck(name: "lint"), FailedCheck(name: "e2e")],
+                 failingSince: Date().addingTimeInterval(-3 * 86400)),
+            Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 2, worst: .low), pullRequests: [
+                PullRequest(repo: "octocat/cli", number: 12, url: url("cli/pull/12"), isDependencyUpdate: true, checks: .passing),
+                PullRequest(repo: "octocat/cli", number: 9, url: url("cli/pull/9"), checks: .failing, author: "hubot"),
+            ]),
             Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 2, worst: .high)),
             Repo(id: "octocat/mobile", url: url("mobile"), checks: .running),
         ], inbox: Inbox(reviewRequests: [PullRequest(repo: "octocat/docs", number: 7, url: url("docs/pull/7"))]))

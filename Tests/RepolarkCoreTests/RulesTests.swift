@@ -31,16 +31,62 @@ final class RulesTests: XCTestCase {
     }
 
     func testMenuAndBadge() {
-        let inbox = Inbox(reviewRequests: [pr()], reviewRequestCount: 31)
+        let asked = PullRequest(repo: "me/b", number: 2, url: URL(string: "https://example.com/me/b/2")!)
+        let inbox = Inbox(reviewRequests: [asked], reviewRequestCount: 31)
+        func other(_ number: Int, mine: Bool = false, update: Bool = false, conflicts: Bool = false) -> PullRequest {
+            PullRequest(repo: "me/a", number: number, url: URL(string: "https://example.com/\(number)")!,
+                        isMine: mine, isDependencyUpdate: update, checks: .passing, hasConflicts: conflicts, author: "sam")
+        }
         let repos = [repo(alerts: .open(count: 1, worst: .low)), repo(.failing), repo(.running),
-                     repo(prs: [pr(update: true), pr(mine: true, conflicts: true)])]
+                     repo(prs: [other(3, update: true), other(4, update: true, conflicts: true),
+                                other(5, mine: true, conflicts: true), other(6, mine: true), other(7)])]
         let menu = Menu(Snapshot(account: "me", repos: repos, inbox: inbox))
-        XCTAssertEqual(menu.broken.map(\.kind), [.broken, .warning])
-        XCTAssertEqual(menu.running.count, 1)
-        XCTAssertEqual(menu.waiting.map(\.note), ["review", "conflicts"])
-        XCTAssertEqual(menu.dependencyUpdates, 1)
-        XCTAssertEqual(menu.badge, 32)
-        XCTAssertEqual(Menu(Snapshot(account: "me", repos: repos, inbox: nil)).badge, 1)
+        XCTAssertEqual(menu.needsYou.map(\.kind), [.broken, .review, .warning, .pullRequest])
+        XCTAssertEqual(menu.needsYou.last?.note, "from sam")
+        XCTAssertEqual(menu.worthALook.map(\.note), ["1 alert"])
+        XCTAssertEqual(menu.dependencyUpdates, 2)
+        XCTAssertEqual(menu.updatesReady, 1)
+        XCTAssertEqual(menu.stuckUpdates.map(\.note), ["conflicts"])
+        XCTAssertEqual(menu.running, ["a"])
+        XCTAssertEqual(menu.badge, 34)
+        XCTAssertEqual(Menu(Snapshot(account: "me", repos: repos, inbox: nil)).badge, 3)
+    }
+
+    func testABrokenRepoSaysWhyAndForHowLong() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let run = URL(string: "https://example.com/run/1")!
+        var broken = repo(.failing)
+        broken.failedChecks = [FailedCheck(name: "lint", url: run), FailedCheck(name: "e2e"), FailedCheck(name: "docs")]
+        broken.failingSince = now.addingTimeInterval(-3 * 86400)
+        let row = Menu(Snapshot(account: "me", repos: [broken], inbox: Inbox()), now: now).needsYou[0]
+        XCTAssertEqual(row.note, "main failing 3 days · lint, e2e +1")
+        XCTAssertEqual(row.url, run)
+    }
+
+    func testFailingSinceSurvivesNewCommits() {
+        let old = Date(timeIntervalSince1970: 0), new = Date(timeIntervalSince1970: 500)
+        var broken = repo(.failing)
+        broken.failingSince = new
+        let snapshot = Snapshot(account: "me", repos: [broken], inbox: nil)
+        XCTAssertEqual(snapshot.remembering([:]).since, ["me/a": new])
+        XCTAssertEqual(snapshot.remembering(["me/a": old]).snapshot.repos[0].failingSince, old)
+        XCTAssertEqual(Snapshot(account: "me", repos: [repo(.running)], inbox: nil).remembering(["me/a": old]).since, ["me/a": old])
+        XCTAssertEqual(Snapshot(account: "me", repos: [repo()], inbox: nil).remembering(["me/a": old]).since, [:])
+    }
+
+    func testAnIncompleteRepoIsNeverHealthy() {
+        var partly = repo()
+        partly.isIncomplete = true
+        XCTAssertEqual(partly.state, .incomplete)
+        XCTAssertFalse(Menu(Snapshot(account: "me", repos: [partly], inbox: Inbox())).isAllClear)
+    }
+
+    func testNewReviewRequestsAreNews() {
+        XCTAssertEqual(news(in: [], reviews: [pr()], since: []).new, [], "already open when first looked at")
+        let first = news(in: [], reviews: [pr()], since: ["reviews"])
+        XCTAssertEqual(first.new.map(\.message), ["#1 wants your review"])
+        XCTAssertEqual(news(in: [], reviews: [pr()], since: first.remember).new, [])
+        XCTAssertEqual(news(in: [], reviews: nil, since: first.remember).remember, first.remember)
     }
 
     func testAllClearNeedsTheWholeAnswer() {
@@ -84,8 +130,8 @@ final class RulesTests: XCTestCase {
     func testSummaryLine() {
         let url = URL(string: "https://github.com/me/a")!
         let broken = Repo(id: "me/a", url: url, checks: .failing)
-        XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [broken], inbox: nil)).summary, "1 broken · 1 repo")
+        XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [broken], inbox: nil)).summary, "1 needs you · 1 repo")
         let inbox = Inbox(reviewRequestCount: 2)
-        XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [], inbox: inbox)).summary, "2 to review · 0 repos")
+        XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [], inbox: inbox)).summary, "2 need you · 0 repos")
     }
 }

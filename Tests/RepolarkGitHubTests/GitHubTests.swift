@@ -51,6 +51,26 @@ final class GitHubTests: XCTestCase {
         XCTAssertThrowsError(try GitHub.parseRepos(Data(#"{"errors":[{"message":"rate limit"}]}"#.utf8)))
     }
 
+    func testARefusedFieldOnlyMarksItsRepository() throws {
+        func incomplete(_ path: String) throws -> Bool {
+            let errors = #"[{"message":"no","path":["viewer","repositories","nodes",0,\#(path)]}]"#
+            return try GitHub.parseRepos(page(repo(), errors: errors)).repos[0].isIncomplete
+        }
+        XCTAssertTrue(try incomplete(#""defaultBranchRef""#))
+        XCTAssertTrue(try incomplete(#""defaultBranchRef","target","statusCheckRollup","contexts""#))
+        XCTAssertFalse(try incomplete(#""defaultBranchRef","target","statusCheckRollup","contexts","nodes",0,"name""#))
+    }
+
+    func testFailedChecks() throws {
+        let contexts = #""state":"FAILURE","contexts":{"nodes":[{"name":"lint","conclusion":"FAILURE","detailsUrl":"https://example.com/1"},"#
+            + #"{"name":"build","conclusion":"SUCCESS"},{"context":"ci/e2e","state":"ERROR","targetUrl":"file:///etc/hosts"}]}"#
+        let data = String(decoding: page(repo()), as: UTF8.self)
+            .replacingOccurrences(of: #""state":"SUCCESS""#, with: contexts)
+        let found = try GitHub.parseRepos(Data(data.utf8)).repos[0].failedChecks
+        XCTAssertEqual(found.map(\.name), ["lint", "ci/e2e"])
+        XCTAssertEqual(found.map { $0.url?.absoluteString }, ["https://example.com/1", nil])
+    }
+
     func testRepoAndPullRequest() throws {
         let pr = #"{"number":7,"url":"https://github.com/me/a/pull/7","mergeable":"UNKNOWN","reviewDecision":null,"#
             + #""author":{"login":"dependabot"},"repository":{"nameWithOwner":"me/a"},"#

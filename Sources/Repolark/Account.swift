@@ -22,6 +22,7 @@ import ServiceManagement
     var visible: Snapshot? { snapshot?.muting(muted) }
 
     private var token: GitHub.Token?
+    private var tokenUnsaved = false
     private var work: Task<Void, Never>?
     /// Goes up at every sign-in and sign-out, so a late answer for an old session is dropped.
     private var session = 0
@@ -35,6 +36,19 @@ import ServiceManagement
             isSignedIn = true
             keepFresh()
         }
+        Task {
+            for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
+                // The network needs a moment after waking.
+                try? await Task.sleep(for: .seconds(5))
+                await refresh()
+            }
+        }
+    }
+
+    /// Called when the menu opens.
+    func refreshIfStale() {
+        guard updated.map({ $0.timeIntervalSinceNow < -60 }) ?? false else { return }
+        Task { await refresh() }
     }
 
     func signIn() {
@@ -51,7 +65,8 @@ import ServiceManagement
                 self.token = token
                 session += 1
                 isSignedIn = true
-                if !Keychain.save(token) { problem = "Could not save to the Keychain. You will have to sign in again next time." }
+                // The first refresh shows the warning.
+                tokenUnsaved = !Keychain.save(token)
                 keepFresh()
             } catch is CancellationError {
             } catch {
@@ -80,6 +95,8 @@ import ServiceManagement
         Keychain.delete()
         // The next account starts fresh, without a burst of notifications.
         UserDefaults.standard.removeObject(forKey: "seen")
+        UserDefaults.standard.removeObject(forKey: "failingSince")
+        tokenUnsaved = false
         token = nil
         snapshot = nil
         updated = nil
@@ -98,14 +115,17 @@ import ServiceManagement
                 current = try await GitHub.refresh(current)
                 guard started == session else { return }
                 token = current
-                _ = Keychain.save(current)
+                tokenUnsaved = !Keychain.save(current)
             }
-            let fresh = try await GitHub.snapshot(current)
+            let answer = try await GitHub.snapshot(current)
             guard started == session else { return }
+            let since = UserDefaults.standard.dictionary(forKey: "failingSince") as? [String: Date] ?? [:]
+            let (fresh, kept) = answer.remembering(since)
+            UserDefaults.standard.set(kept, forKey: "failingSince")
             snapshot = fresh
             announce(fresh)
             updated = Date()
-            problem = nil
+            problem = tokenUnsaved ? "Could not save to the Keychain. You will have to sign in again next time." : nil
         } catch is GitHub.SignedOut {
             guard started == session else { return }
             signOut(because: "GitHub signed you out. Sign in again.")
@@ -140,7 +160,7 @@ import ServiceManagement
     private func announce(_ fresh: Snapshot) {
         let seen = UserDefaults.standard.stringArray(forKey: "seen").map(Set.init)
         // Muted repositories are remembered too, so unmuting one does not announce old news.
-        let found = news(in: fresh.repos, since: seen)
+        let found = news(in: fresh.repos, reviews: fresh.inbox?.reviewRequests, since: seen)
         UserDefaults.standard.set(found.remember.sorted(), forKey: "seen")
         for breakage in found.new where !muted.contains(breakage.repo) {
             Notifier.shared.post(breakage)
@@ -152,7 +172,8 @@ import ServiceManagement
         work = Task {
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(300))
+                let running = snapshot?.repos.contains { $0.checks == .running } ?? false
+                try? await Task.sleep(for: .seconds(running ? 60 : 300))
             }
         }
     }

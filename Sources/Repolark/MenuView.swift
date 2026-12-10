@@ -14,7 +14,7 @@ struct MenuView: View {
             if let snapshot = account.visible {
                 let menu = RepolarkCore.Menu(snapshot)
                 // A long list scrolls instead of running off the screen.
-                if menu.broken.count + menu.running.count + menu.waiting.count + account.muted.count > 6 {
+                if menu.needsYou.count + menu.stuckUpdates.count + menu.worthALook.count + account.muted.count > 6 {
                     ScrollView { VStack(alignment: .leading, spacing: 12) { content(snapshot, menu) } }
                         .frame(height: 440)
                 } else {
@@ -55,7 +55,10 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: 340)
-        .onAppear { account.checkLoginItem() }
+        .onAppear {
+            account.checkLoginItem()
+            account.refreshIfStale()
+        }
     }
 
     // A plain stack: ContentUnavailableView collapses to nothing in a menu bar window.
@@ -106,11 +109,22 @@ struct MenuView: View {
         if menu.isAllClear && account.problem == nil {
             Label("Nothing needs you", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         }
-        section("Broken", menu.broken)
-        section("Running", menu.running)
-        section("Waiting on you", menu.waiting)
+        section("Needs you", menu.needsYou)
+        if menu.dependencyUpdates > 0 {
+            VStack(alignment: .leading, spacing: 6) {
+                header("Dependency updates")
+                Link(destination: updatesPage(snapshot.account)) {
+                    card("shippingbox.fill", .secondary, "^[\(menu.dependencyUpdates) update](inflect: true)",
+                         "\(menu.updatesReady) ready to merge · \(menu.stuckUpdates.count) failing")
+                }
+                .buttonStyle(.plain)
+                ForEach(menu.stuckUpdates) { link($0) }
+            }
+        }
+        section("Worth a look", menu.worthALook)
         Group {
-            if menu.dependencyUpdates > 0 { Text("^[\(menu.dependencyUpdates) dependency update](inflect: true)") }
+            if !menu.running.isEmpty { Text("Checks running: \(menu.running.joined(separator: ", "))") }
+            if menu.incomplete > 0 { Text("Could not read everything in ^[\(menu.incomplete) repo](inflect: true).") }
             if snapshot.inbox == nil { Text("Could not check review requests.") }
             if menu.unknownAlerts > 0 { Text("Alerts unavailable in ^[\(menu.unknownAlerts) repo](inflect: true).") }
         }
@@ -136,39 +150,56 @@ struct MenuView: View {
     @ViewBuilder private func section(_ title: String, _ rows: [Row]) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title.uppercased()).font(.caption.bold()).foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(rows) { row in
-                    Link(destination: row.url) {
-                        HStack(spacing: 10) {
-                            Image(systemName: symbol(row.kind)).foregroundStyle(color(row.kind)).frame(width: 18)
-                            VStack(alignment: .leading) {
-                                Text(row.title).fontWeight(.semibold)
-                                Text(row.note).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                        }
-                        .padding(8)
-                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Right-click to mute")
-                    .contextMenu {
-                        Button("Mute \(row.repo)") { account.setMuted(row.repo, true) }
-                    }
-                }
+                header(title)
+                ForEach(rows) { link($0) }
             }
         }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title.uppercased()).font(.caption.bold()).foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func link(_ row: Row) -> some View {
+        Link(destination: row.url) {
+            card(symbol(row.kind), color(row.kind), LocalizedStringKey(row.title), row.note)
+        }
+        .buttonStyle(.plain)
+        .help("\(row.note)\nRight-click to mute")
+        .contextMenu {
+            Button("Mute \(row.repo)") { account.setMuted(row.repo, true) }
+        }
+    }
+
+    private func card(_ symbol: String, _ color: Color, _ title: LocalizedStringKey, _ note: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(color).frame(width: 18)
+            VStack(alignment: .leading) {
+                Text(title).fontWeight(.semibold)
+                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        .contentShape(.rect)
+    }
+
+    private func updatesPage(_ account: String) -> URL {
+        var page = URLComponents(string: "https://github.com/pulls")!
+        page.queryItems = [URLQueryItem(name: "q", value: "is:open is:pr user:\(account) author:app/dependabot author:app/renovate")]
+        return page.url!
     }
 
     private func symbol(_ kind: Row.Kind) -> String {
         switch kind {
         case .broken: "xmark.octagon.fill"
         case .warning: "exclamationmark.triangle.fill"
-        case .running: "clock.fill"
         case .review: "arrow.up.right.circle.fill"
+        case .pullRequest: "arrow.triangle.pull"
         }
     }
 
@@ -176,8 +207,7 @@ struct MenuView: View {
         switch kind {
         case .broken: .red
         case .warning: .orange
-        case .running: .purple
-        case .review: .blue
+        case .review, .pullRequest: .blue
         }
     }
 }

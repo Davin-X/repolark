@@ -121,6 +121,7 @@ struct DashboardView: View {
         case .check: ("exclamationmark.triangle.fill", .orange, "Worth a look")
         case .pullRequestsOpen: ("arrow.triangle.pull", .blue, "Pull requests open")
         case .running: ("clock.fill", .purple, "Running")
+        case .incomplete: ("questionmark.circle", .orange, "Could not read everything")
         case .healthy: ("checkmark.circle.fill", .green, "Healthy")
         case .alertsUnknown: ("questionmark.circle", .secondary, "Passing, alerts unknown")
         case .noChecks: ("minus.circle", .secondary, "No checks")

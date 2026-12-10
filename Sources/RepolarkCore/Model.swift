@@ -28,6 +28,17 @@ public enum Alerts: Sendable, Equatable {
     }
 }
 
+public struct FailedCheck: Sendable, Equatable {
+    public var name: String
+    /// The run's own page, when the service gives one.
+    public var url: URL?
+
+    public init(name: String, url: URL? = nil) {
+        self.name = name
+        self.url = url
+    }
+}
+
 public struct PullRequest: Sendable {
     /// "owner/name"
     public var repo: String
@@ -39,10 +50,12 @@ public struct PullRequest: Sendable {
     public var hasConflicts: Bool
     public var changesRequested: Bool
     public var title: String
+    public var author: String
 
     public init(repo: String, number: Int, url: URL, isMine: Bool = false, isDependencyUpdate: Bool = false,
                 checks: CheckState = .none, hasConflicts: Bool = false, changesRequested: Bool = false,
-                title: String = "") {
+                title: String = "", author: String = "") {
+        self.author = author
         self.repo = repo
         self.number = number
         self.url = url
@@ -65,9 +78,18 @@ public struct Repo: Sendable {
     public var checks: CheckState
     public var alerts: Alerts
     public var pullRequests: [PullRequest]
+    public var failedChecks: [FailedCheck]
+    /// When the default branch was first seen failing; starts as the date of its latest commit.
+    public var failingSince: Date?
+    /// The service refused part of the answer, so this repository must not be called healthy.
+    public var isIncomplete: Bool
 
     public init(id: String, url: URL, defaultBranch: String = "main", checks: CheckState = .none,
-                alerts: Alerts = .unavailable, pullRequests: [PullRequest] = []) {
+                alerts: Alerts = .unavailable, pullRequests: [PullRequest] = [], failedChecks: [FailedCheck] = [],
+                failingSince: Date? = nil, isIncomplete: Bool = false) {
+        self.failedChecks = failedChecks
+        self.failingSince = failingSince
+        self.isIncomplete = isIncomplete
         self.id = id
         self.url = url
         self.defaultBranch = defaultBranch

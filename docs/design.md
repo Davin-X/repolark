@@ -61,14 +61,13 @@ State is never shown by color alone: each one has a symbol and a word.
 
 **Popover** (about 360 x 440)
 
-    BROKEN
-      x  api-server      main failing
-      x  web             2 alerts
-    RUNNING
-      …  mobile #42      PR checks
-    WAITING ON YOU
-      ↗  docs #7         review
-    3 dependency updates ›
+    NEEDS YOU
+      x  api-server      main failing 3 days · lint
+      ↗  docs #7         review requested
+    DEPENDENCY UPDATES
+      3 updates          2 ready to merge · 1 failing
+    WORTH A LOOK
+      !  cli             2 alerts
     ─────────────────────────────
     Refresh   Open dashboard   Quit
 
