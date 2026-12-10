@@ -6,7 +6,12 @@ import ServiceManagement
 
 /// Sign-in state and the latest refresh. Lives with the app, because the dropdown closes at any click outside.
 @MainActor @Observable final class Account {
-    private(set) var snapshot: Snapshot?
+    /// As GitHub sent it, before ignored checks are taken out.
+    private var fetched: Snapshot?
+    var snapshot: Snapshot? { fetched?.ignoring(ignored) }
+    /// Check names you ignore, by "owner/name".
+    private(set) var ignored = (UserDefaults.standard.dictionary(forKey: "ignored") as? [String: [String]] ?? [:])
+        .mapValues(Set.init)
     private(set) var updated: Date?
     private(set) var problem: String?
     private(set) var code: GitHub.DeviceCode?
@@ -30,7 +35,7 @@ import ServiceManagement
     init(demo: Bool) {
         isDemo = demo
         if demo {
-            snapshot = .demo
+            fetched = .demo
         } else if let saved = Keychain.load() {
             token = saved
             isSignedIn = true
@@ -98,7 +103,7 @@ import ServiceManagement
         UserDefaults.standard.removeObject(forKey: "failingSince")
         tokenUnsaved = false
         token = nil
-        snapshot = nil
+        fetched = nil
         updated = nil
         isSignedIn = false
         isBusy = false
@@ -122,8 +127,8 @@ import ServiceManagement
             let since = UserDefaults.standard.dictionary(forKey: "failingSince") as? [String: Date] ?? [:]
             let (fresh, kept) = answer.remembering(since)
             UserDefaults.standard.set(kept, forKey: "failingSince")
-            snapshot = fresh
-            announce(fresh)
+            fetched = fresh
+            announce(fresh.ignoring(ignored))
             updated = Date()
             problem = tokenUnsaved ? "Could not save to the Keychain. You will have to sign in again next time." : nil
         } catch is GitHub.SignedOut {
@@ -155,6 +160,13 @@ import ServiceManagement
     func setMuted(_ repo: String, _ isMuted: Bool) {
         if isMuted { muted.insert(repo) } else { muted.remove(repo) }
         if !isDemo { UserDefaults.standard.set(muted.sorted(), forKey: "muted") }
+    }
+
+    func setIgnored(_ repo: String, _ check: String, _ isIgnored: Bool) {
+        var checks = ignored[repo] ?? []
+        if isIgnored { checks.insert(check) } else { checks.remove(check) }
+        ignored[repo] = checks.isEmpty ? nil : checks
+        if !isDemo { UserDefaults.standard.set(ignored.mapValues { $0.sorted() }, forKey: "ignored") }
     }
 
     private func announce(_ fresh: Snapshot) {

@@ -4,6 +4,7 @@ import SwiftUI
 struct MenuView: View {
     let account: Account
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -14,7 +15,7 @@ struct MenuView: View {
             if let snapshot = account.visible {
                 let menu = RepolarkCore.Menu(snapshot)
                 // A long list scrolls instead of running off the screen.
-                if menu.needsYou.count + menu.stuckUpdates.count + menu.worthALook.count + account.muted.count > 6 {
+                if menu.inbox.count > 6 {
                     ScrollView { VStack(alignment: .leading, spacing: 12) { content(snapshot, menu) } }
                         .frame(height: 440)
                 } else {
@@ -29,17 +30,6 @@ struct MenuView: View {
             }
             Divider()
             HStack {
-                Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
-                    .toggleStyle(.checkbox)
-                Spacer()
-                Button("Open Dashboard") {
-                    openWindow(id: "dashboard")
-                    // A menu bar app is not in front on its own.
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                .keyboardShortcut("d")
-            }
-            HStack {
                 if let updated = account.updated {
                     Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")
                         .font(.caption).foregroundStyle(.secondary)
@@ -48,8 +38,21 @@ struct MenuView: View {
                 if account.isSignedIn {
                     Button("Refresh") { Task { await account.refresh() } }
                         .keyboardShortcut("r").disabled(account.isBusy)
-                    Button("Sign Out") { account.signOut() }
                 }
+            }
+            HStack {
+                Button("Open Dashboard") {
+                    openWindow(id: "dashboard")
+                    // A menu bar app is not in front on its own.
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .keyboardShortcut("d")
+                Spacer()
+                Button("Settings…") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openSettings()
+                }
+                .keyboardShortcut(",")
                 Button("Quit") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
         }
@@ -131,19 +134,6 @@ struct MenuView: View {
         .font(.caption).foregroundStyle(.secondary)
         if account.notificationsOff {
             Text("Notifications are off. Turn them on in System Settings.").font(.caption).foregroundStyle(.secondary)
-        }
-        if !account.muted.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("MUTED").font(.caption.bold()).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-                ForEach(account.muted.sorted(), id: \.self) { repo in
-                    HStack {
-                        Text(repo).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Unmute") { account.setMuted(repo, false) }
-                            .controlSize(.small).accessibilityLabel("Unmute \(repo)")
-                    }
-                }
-            }
         }
     }
 

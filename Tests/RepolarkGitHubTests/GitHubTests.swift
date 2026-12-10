@@ -66,7 +66,12 @@ final class GitHubTests: XCTestCase {
             + #"{"name":"build","conclusion":"SUCCESS"},{"context":"ci/e2e","state":"ERROR","targetUrl":"file:///etc/hosts"}]}"#
         let data = String(decoding: page(repo()), as: UTF8.self)
             .replacingOccurrences(of: #""state":"SUCCESS""#, with: contexts)
-        let found = try GitHub.parseRepos(Data(data.utf8)).repos[0].failedChecks
+        let parsed = try GitHub.parseRepos(Data(data.utf8)).repos[0]
+        XCTAssertEqual(parsed.checkRuns.map(\.state), [.failing, .passing, .failing])
+        XCTAssertTrue(parsed.hasAllChecks)
+        let more = data.replacingOccurrences(of: #""contexts":{"#, with: #""contexts":{"pageInfo":{"hasNextPage":true},"#)
+        XCTAssertFalse(try GitHub.parseRepos(Data(more.utf8)).repos[0].hasAllChecks)
+        let found = parsed.failedChecks
         XCTAssertEqual(found.map(\.name), ["lint", "ci/e2e"])
         XCTAssertEqual(found.map { $0.url?.absoluteString }, ["https://example.com/1", nil])
     }

@@ -49,6 +49,8 @@ public struct Menu: Sendable {
     public private(set) var isAllClear = false
     /// One line for the top of the menu.
     public private(set) var summary = ""
+    /// Everything with something to do, most urgent first.
+    public var inbox: [Row] { needsYou + stuckUpdates + worthALook }
 
     public init(_ snapshot: Snapshot, now: Date = Date()) {
         let reviews = snapshot.inbox?.reviewRequests ?? []
@@ -163,13 +165,16 @@ extension Snapshot {
     }
 }
 
+/// The dashboard's sidebar.
 public enum RepoFilter: CaseIterable, Sendable {
-    case all, needsAttention, withPullRequests, healthy
+    case inbox, broken, dependencyUpdates, withPullRequests, healthy, all, muted
 
-    public func includes(_ repo: Repo) -> Bool {
+    func includes(_ repo: Repo) -> Bool {
         switch self {
-        case .all: true
-        case .needsAttention: repo.state == .broken || repo.state == .check
+        case .all, .muted: true
+        case .inbox: repo.state == .broken || repo.state == .check
+        case .broken: repo.state == .broken
+        case .dependencyUpdates: repo.pullRequests.contains { $0.isDependencyUpdate }
         case .withPullRequests: !repo.pullRequests.isEmpty
         case .healthy: repo.state == .healthy
         }
@@ -177,10 +182,38 @@ public enum RepoFilter: CaseIterable, Sendable {
 }
 
 extension Snapshot {
-    /// The dashboard's list: most urgent first, then by name.
-    public func repos(_ filter: RepoFilter, matching search: String = "") -> [Repo] {
-        repos.filter { filter.includes($0) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
-            .sorted { ($0.state.rawValue, $0.name.lowercased()) < ($1.state.rawValue, $1.name.lowercased()) }
+    /// Most urgent first, then by name. Muted repositories appear only under All and Muted.
+    public func repos(_ filter: RepoFilter, muted: Set<String> = [], matching search: String = "") -> [Repo] {
+        repos.filter { repo in
+            let shown = switch filter {
+            case .all: true
+            case .muted: muted.contains(repo.id)
+            default: !muted.contains(repo.id)
+            }
+            return shown && filter.includes(repo) && (search.isEmpty || repo.name.localizedCaseInsensitiveContains(search))
+        }
+        .sorted { ($0.state.rawValue, $0.name.lowercased()) < ($1.state.rawValue, $1.name.lowercased()) }
+    }
+
+    /// An ignored check no longer turns its repository red. `ignored` is check names by "owner/name".
+    // shortcut: default branch only; pull request checks still count ignored ones.
+    public func ignoring(_ ignored: [String: Set<String>]) -> Snapshot {
+        var result = self
+        for index in result.repos.indices {
+            var repo = result.repos[index]
+            guard let names = ignored[repo.id], !names.isEmpty else { continue }
+            for check in repo.checkRuns.indices {
+                repo.checkRuns[check].isIgnored = names.contains(repo.checkRuns[check].name)
+            }
+            // With checks missing from the list, one of those could be what is failing.
+            if repo.checks == .failing, repo.hasAllChecks, repo.failedChecks.isEmpty,
+               repo.checkRuns.contains(where: { $0.isIgnored && $0.state == .failing }) {
+                let others = repo.checkRuns.filter { !$0.isIgnored }.map(\.state)
+                repo.checks = others.contains(.running) ? .running : others.contains(.passing) ? .passing : .none
+            }
+            result.repos[index] = repo
+        }
+        return result
     }
 }
 

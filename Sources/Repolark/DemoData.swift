@@ -7,7 +7,8 @@ extension Snapshot {
         func url(_ path: String) -> URL { URL(string: "https://github.com/octocat/\(path)")! }
         return Snapshot(account: "octocat", repos: [
             Repo(id: "octocat/api-server", url: url("api-server"), checks: .failing, alerts: .zero,
-                 failedChecks: [FailedCheck(name: "lint"), FailedCheck(name: "e2e")],
+                 checkRuns: [Check(name: "lint"), Check(name: "e2e"), Check(name: "build", state: .passing)],
+                 lastCommit: "Add rate limiting", lastCommitDate: Date().addingTimeInterval(-3 * 86400),
                  failingSince: Date().addingTimeInterval(-3 * 86400)),
             Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 2, worst: .low), pullRequests: [
                 PullRequest(repo: "octocat/cli", number: 12, url: url("cli/pull/12"), isDependencyUpdate: true, checks: .passing),

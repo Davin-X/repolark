@@ -1,0 +1,50 @@
+import RepolarkCore
+import SwiftUI
+
+struct SettingsView: View {
+    let account: Account
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
+                if account.notificationsOff {
+                    Text("Notifications are off. Turn them on in System Settings.").foregroundStyle(.secondary)
+                }
+            }
+            Section("Muted repositories") {
+                if account.muted.isEmpty {
+                    Text("None. Right-click a repository to mute it.").foregroundStyle(.secondary)
+                }
+                ForEach(account.muted.sorted(), id: \.self) { repo in
+                    LabeledContent(repo) {
+                        Button("Unmute") { account.setMuted(repo, false) }.accessibilityLabel("Unmute \(repo)")
+                    }
+                }
+            }
+            Section("Ignored checks") {
+                if account.ignored.isEmpty {
+                    Text("None. Choose Ignore next to a failing check in the dashboard.").foregroundStyle(.secondary)
+                }
+                ForEach(account.ignored.keys.sorted(), id: \.self) { repo in
+                    ForEach((account.ignored[repo] ?? []).sorted(), id: \.self) { check in
+                        LabeledContent("\(repo): \(check)") {
+                            Button("Stop Ignoring") { account.setIgnored(repo, check, false) }
+                                .accessibilityLabel("Stop ignoring \(check) in \(repo)")
+                        }
+                    }
+                }
+            }
+            if account.isSignedIn {
+                Section {
+                    LabeledContent(account.snapshot.map { "Signed in as @\($0.account)" } ?? "Signed in") {
+                        Button("Sign Out") { account.signOut() }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460, height: 420)
+        .onAppear { account.checkLoginItem() }
+    }
+}

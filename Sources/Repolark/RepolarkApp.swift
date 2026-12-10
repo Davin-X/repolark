@@ -1,7 +1,17 @@
 import RepolarkCore
 import SwiftUI
 
+private let dockClicked = Notification.Name("dockClicked")
+
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { NotificationCenter.default.post(name: dockClicked, object: nil) }
+        return true
+    }
+}
+
 @main struct RepolarkApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     // Not @State: the app is created once, and the Command Line Tools cannot expand that macro.
     private let account = Account(demo: CommandLine.arguments.contains("--demo"))
 
@@ -18,16 +28,25 @@ import SwiftUI
         Window("Repolark", id: "dashboard") {
             DashboardView(account: account, dashboard: dashboard)
         }
-        .defaultSize(width: 860, height: 560)
+        .defaultSize(width: 1000, height: 600)
+        Settings {
+            SettingsView(account: account)
+        }
     }
 }
 
 private struct MenuBarLabel: View {
     let account: Account
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let badge = account.visible.map { RepolarkCore.Menu($0).badge } ?? 0
         Image(nsImage: birdIcon(singing: badge > 0)).accessibilityLabel("Repolark, \(badge) need you")
+            // The menu bar icon is the one view that always exists, so it opens the window for the Dock.
+            .onReceive(NotificationCenter.default.publisher(for: dockClicked)) { _ in
+                openWindow(id: "dashboard")
+                NSApp.activate(ignoringOtherApps: true)
+            }
         if badge > 0 { Text("\(badge)") }
     }
 }

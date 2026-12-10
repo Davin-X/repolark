@@ -28,14 +28,20 @@ public enum Alerts: Sendable, Equatable {
     }
 }
 
-public struct FailedCheck: Sendable, Equatable {
+/// One check on the default branch.
+public struct Check: Sendable, Equatable {
     public var name: String
     /// The run's own page, when the service gives one.
     public var url: URL?
+    public var state: CheckState
+    /// You said this one must not turn the repository red.
+    public var isIgnored: Bool
 
-    public init(name: String, url: URL? = nil) {
+    public init(name: String, url: URL? = nil, state: CheckState = .failing, isIgnored: Bool = false) {
         self.name = name
         self.url = url
+        self.state = state
+        self.isIgnored = isIgnored
     }
 }
 
@@ -67,7 +73,7 @@ public struct PullRequest: Sendable {
         self.title = title
     }
 
-    var label: String { "\(repo.split(separator: "/").last ?? "") #\(number)" }
+    public var label: String { "\(repo.split(separator: "/").last ?? "") #\(number)" }
 }
 
 public struct Repo: Sendable {
@@ -78,16 +84,24 @@ public struct Repo: Sendable {
     public var checks: CheckState
     public var alerts: Alerts
     public var pullRequests: [PullRequest]
-    public var failedChecks: [FailedCheck]
+    public var checkRuns: [Check]
+    /// False when the service did not send every check.
+    public var hasAllChecks: Bool
+    public var lastCommit: String?
+    public var lastCommitDate: Date?
     /// When the default branch was first seen failing; starts as the date of its latest commit.
     public var failingSince: Date?
     /// The service refused part of the answer, so this repository must not be called healthy.
     public var isIncomplete: Bool
 
     public init(id: String, url: URL, defaultBranch: String = "main", checks: CheckState = .none,
-                alerts: Alerts = .unavailable, pullRequests: [PullRequest] = [], failedChecks: [FailedCheck] = [],
+                alerts: Alerts = .unavailable, pullRequests: [PullRequest] = [], checkRuns: [Check] = [],
+                hasAllChecks: Bool = true, lastCommit: String? = nil, lastCommitDate: Date? = nil,
                 failingSince: Date? = nil, isIncomplete: Bool = false) {
-        self.failedChecks = failedChecks
+        self.checkRuns = checkRuns
+        self.hasAllChecks = hasAllChecks
+        self.lastCommit = lastCommit
+        self.lastCommitDate = lastCommitDate
         self.failingSince = failingSince
         self.isIncomplete = isIncomplete
         self.id = id
@@ -99,6 +113,7 @@ public struct Repo: Sendable {
     }
 
     public var name: String { String(id.split(separator: "/").last ?? "") }
+    public var failedChecks: [Check] { checkRuns.filter { $0.state == .failing && !$0.isIgnored } }
 }
 
 /// Pull requests outside your own repositories.

@@ -56,7 +56,7 @@ final class RulesTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_000_000)
         let run = URL(string: "https://example.com/run/1")!
         var broken = repo(.failing)
-        broken.failedChecks = [FailedCheck(name: "lint", url: run), FailedCheck(name: "e2e"), FailedCheck(name: "docs")]
+        broken.checkRuns = [Check(name: "lint", url: run), Check(name: "e2e"), Check(name: "docs")]
         broken.failingSince = now.addingTimeInterval(-3 * 86400)
         let row = Menu(Snapshot(account: "me", repos: [broken], inbox: Inbox()), now: now).needsYou[0]
         XCTAssertEqual(row.note, "main failing 3 days · lint, e2e +1")
@@ -122,9 +122,32 @@ final class RulesTests: XCTestCase {
             Repo(id: "me/api", url: url, checks: .passing, alerts: .zero),
         ], inbox: nil)
         XCTAssertEqual(snapshot.repos(.all).map(\.name), ["web", "api", "Zed"])
-        XCTAssertEqual(snapshot.repos(.needsAttention).map(\.name), ["web"])
+        XCTAssertEqual(snapshot.repos(.broken).map(\.name), ["web"])
+        XCTAssertEqual(snapshot.repos(.broken, muted: ["me/web"]).count, 0)
+        XCTAssertEqual(snapshot.repos(.muted, muted: ["me/web"]).map(\.name), ["web"])
+        XCTAssertEqual(snapshot.repos(.all, muted: ["me/web"]).count, 3)
         XCTAssertEqual(snapshot.repos(.healthy, matching: "ze").map(\.name), ["Zed"])
         XCTAssertEqual(snapshot.repos(.withPullRequests).count, 0)
+    }
+
+    func testAnIgnoredCheckNoLongerTurnsARepoRed() {
+        func checks(_ runs: [Check], complete: Bool = true) -> CheckState {
+            var broken = repo(.failing)
+            broken.checkRuns = runs
+            broken.hasAllChecks = complete
+            return Snapshot(account: "me", repos: [broken], inbox: nil).ignoring(["me/a": ["optional"]]).repos[0].checks
+        }
+        let optional = Check(name: "optional")
+        XCTAssertEqual(checks([optional, Check(name: "build", state: .passing)]), .passing)
+        XCTAssertEqual(checks([optional, Check(name: "build", state: .running)]), .running)
+        XCTAssertEqual(checks([optional]), .none)
+        XCTAssertEqual(checks([optional, Check(name: "build")]), .failing)
+        XCTAssertEqual(checks([optional], complete: false), .failing)
+        XCTAssertEqual(checks([]), .failing)
+        var broken = repo(.failing)
+        broken.checkRuns = [optional]
+        let quiet = Snapshot(account: "me", repos: [broken], inbox: Inbox()).ignoring(["me/a": ["optional"]])
+        XCTAssertEqual(Menu(quiet).badge, 0)
     }
 
     func testSummaryLine() {

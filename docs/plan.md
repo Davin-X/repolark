@@ -1,6 +1,6 @@
 # Plan: from status light to to-do list
 
-Approved 2026-12-10. Milestone 1 is built.
+Approved 2026-12-10. Milestones 1 and 2 are built.
 
 ## Direction
 

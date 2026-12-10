@@ -117,8 +117,8 @@ public enum GitHub {
         pageInfo { hasNextPage endCursor }
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
           vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity } } }
-          defaultBranchRef { name target { ... on Commit { committedDate statusCheckRollup { state
-            contexts(first: 50) { nodes { ... on CheckRun { name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
+          defaultBranchRef { name target { ... on Commit { committedDate messageHeadline statusCheckRollup { state
+            contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
           } } } }
           pullRequests(states: OPEN, first: 50) { nodes { \(prFields) } }
         }
@@ -194,13 +194,19 @@ public enum GitHub {
                 alerts = .open(count: found.totalCount, worst: worst)
             }
             let commit = node.defaultBranchRef?.target
+            let contexts = commit?.statusCheckRollup?.contexts
+            let runs = contexts?.nodes.compactMap { $0?.check } ?? []
+            let date = commit?.committedDate.flatMap { ISO8601DateFormatter().date(from: $0) }
             return Repo(id: node.nameWithOwner, url: node.url,
                         defaultBranch: node.defaultBranchRef?.name ?? "main",
                         checks: checks(commit?.statusCheckRollup?.state),
                         alerts: alerts,
                         pullRequests: node.pullRequests.nodes.compactMap { $0?.pullRequest(account: viewer.login) },
-                        failedChecks: commit?.statusCheckRollup?.contexts?.nodes.compactMap { $0?.failed } ?? [],
-                        failingSince: commit?.committedDate.flatMap { ISO8601DateFormatter().date(from: $0) },
+                        checkRuns: runs,
+                        hasAllChecks: contexts.map { $0.pageInfo?.hasNextPage != true && $0.nodes.count == runs.count } ?? false,
+                        lastCommit: commit?.messageHeadline,
+                        lastCommitDate: date,
+                        failingSince: date,
                         isIncomplete: incomplete.contains(index))
         }
         let page = viewer.repositories.pageInfo
@@ -272,10 +278,16 @@ private struct PathPart: Decodable {
 private struct Nodes<Node: Decodable>: Decodable { var nodes: [Node?] }
 private struct Rollup: Decodable {
     var state: String
-    var contexts: Nodes<Context>?
+    var contexts: Contexts?
+}
+private struct Contexts: Decodable {
+    struct Page: Decodable { var hasNextPage: Bool }
+    var pageInfo: Page?
+    var nodes: [Context?]
 }
 private struct CommitNode: Decodable {
     var committedDate: String?
+    var messageHeadline: String?
     var statusCheckRollup: Rollup?
 }
 
@@ -288,12 +300,18 @@ private struct Context: Decodable {
     var state: String?
     var targetUrl: String?
 
-    var failed: FailedCheck? {
-        let bad = ["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"]
-        guard bad.contains(conclusion ?? state ?? ""), let title = name ?? context else { return nil }
+    var check: Check? {
+        guard let title = name ?? context else { return nil }
+        let result: CheckState = switch conclusion ?? state {
+        // A check run has no conclusion until it finishes.
+        case nil, "PENDING", "EXPECTED": .running
+        case "SUCCESS", "NEUTRAL", "SKIPPED": .passing
+        case "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED": .failing
+        default: .none
+        }
         // Any CI service can set this link, so only web pages are opened.
         let url = (detailsUrl ?? targetUrl).flatMap { URL(string: $0) }
-        return FailedCheck(name: title, url: url?.scheme == "https" ? url : nil)
+        return Check(name: title, url: url?.scheme == "https" ? url : nil, state: result)
     }
 }
 
