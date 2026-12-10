@@ -10,7 +10,7 @@ import SwiftUI
             MenuView(snapshot: snapshot)
         } label: {
             let badge = snapshot.map { RepolarkCore.Menu($0).badge } ?? 0
-            Image(systemName: "bird").accessibilityLabel("Repolark, \(badge) need you")
+            Image(nsImage: birdIcon(singing: badge > 0)).accessibilityLabel("Repolark, \(badge) need you")
             if badge > 0 { Text("\(badge)") }
         }
         .menuBarExtraStyle(.window)
