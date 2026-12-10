@@ -132,7 +132,7 @@ public enum GitHub {
     """
 
     private static let prFields = """
-    number url mergeable reviewDecision author { login } repository { nameWithOwner } \
+    number title url mergeable reviewDecision author { login } repository { nameWithOwner } \
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     """
 
@@ -260,6 +260,7 @@ private struct PRNode: Decodable {
     struct Wrapper: Decodable { var commit: CommitNode }
 
     var number: Int
+    var title: String?
     var url: URL
     var mergeable: String?
     var reviewDecision: String?
@@ -273,7 +274,8 @@ private struct PRNode: Decodable {
                     isDependencyUpdate: author?.login == "dependabot",
                     checks: GitHub.checks(commits.nodes.first??.commit.statusCheckRollup?.state),
                     hasConflicts: mergeable == "CONFLICTING",
-                    changesRequested: reviewDecision == "CHANGES_REQUESTED")
+                    changesRequested: reviewDecision == "CHANGES_REQUESTED",
+                    title: title ?? "")
     }
 }
 

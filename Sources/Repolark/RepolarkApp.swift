@@ -5,6 +5,8 @@ import SwiftUI
     // Not @State: the app is created once, and the Command Line Tools cannot expand that macro.
     private let account = Account(demo: CommandLine.arguments.contains("--demo"))
 
+    private let dashboard = Dashboard()
+
     var body: some Scene {
         MenuBarExtra {
             MenuView(account: account)
@@ -12,6 +14,11 @@ import SwiftUI
             MenuBarLabel(account: account)
         }
         .menuBarExtraStyle(.window)
+        // After the menu bar item, so it does not open by itself at launch.
+        Window("Repolark", id: "dashboard") {
+            DashboardView(account: account, dashboard: dashboard)
+        }
+        .defaultSize(width: 860, height: 560)
     }
 }
 

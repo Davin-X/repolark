@@ -67,4 +67,17 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(news(in: [repo(.running, alerts: .unavailable)], since: first.remember).remember, first.remember)
         XCTAssertEqual(news(in: [repo()], since: first.remember).remember, [])
     }
+
+    func testDashboardList() {
+        let url = URL(string: "https://github.com/me/a")!
+        let snapshot = Snapshot(account: "me", repos: [
+            Repo(id: "me/Zed", url: url, checks: .passing, alerts: .zero),
+            Repo(id: "me/web", url: url, checks: .failing),
+            Repo(id: "me/api", url: url, checks: .passing, alerts: .zero),
+        ], inbox: nil)
+        XCTAssertEqual(snapshot.repos(.all).map(\.name), ["web", "api", "Zed"])
+        XCTAssertEqual(snapshot.repos(.needsAttention).map(\.name), ["web"])
+        XCTAssertEqual(snapshot.repos(.healthy, matching: "ze").map(\.name), ["Zed"])
+        XCTAssertEqual(snapshot.repos(.withPullRequests).count, 0)
+    }
 }

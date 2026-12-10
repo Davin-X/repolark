@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuView: View {
     let account: Account
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -27,8 +28,17 @@ struct MenuView: View {
                 signedOut
             }
             Divider()
-            Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
-                .toggleStyle(.checkbox)
+            HStack {
+                Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
+                    .toggleStyle(.checkbox)
+                Spacer()
+                Button("Open Dashboard") {
+                    openWindow(id: "dashboard")
+                    // A menu bar app is not in front on its own.
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .keyboardShortcut("d")
+            }
             HStack {
                 if let updated = account.updated {
                     Text("Updated \(updated.formatted(date: .omitted, time: .shortened))")

@@ -1,6 +1,7 @@
 import Foundation
 
-public enum RepoState: Sendable {
+/// In order of urgency.
+public enum RepoState: Int, Sendable {
     case broken, check, pullRequestsOpen, running, healthy, alertsUnknown, noChecks
 }
 
@@ -103,6 +104,27 @@ extension Snapshot {
             kept.inbox = inbox
         }
         return kept
+    }
+}
+
+public enum RepoFilter: CaseIterable, Sendable {
+    case all, needsAttention, withPullRequests, healthy
+
+    public func includes(_ repo: Repo) -> Bool {
+        switch self {
+        case .all: true
+        case .needsAttention: repo.state == .broken || repo.state == .check
+        case .withPullRequests: !repo.pullRequests.isEmpty
+        case .healthy: repo.state == .healthy
+        }
+    }
+}
+
+extension Snapshot {
+    /// The dashboard's list: most urgent first, then by name.
+    public func repos(_ filter: RepoFilter, matching search: String = "") -> [Repo] {
+        repos.filter { filter.includes($0) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
+            .sorted { ($0.state.rawValue, $0.name.lowercased()) < ($1.state.rawValue, $1.name.lowercased()) }
     }
 }
 

@@ -19,11 +19,11 @@ public enum Alerts: Sendable, Equatable {
 
     public static let zero = Alerts.open(count: 0, worst: nil)
 
-    var count: Int {
+    public var count: Int {
         if case .open(let count, _) = self { count } else { 0 }
     }
 
-    var isSerious: Bool {
+    public var isSerious: Bool {
         if case .open(_, let worst?) = self { worst >= .high } else { false }
     }
 }
@@ -38,9 +38,11 @@ public struct PullRequest: Sendable {
     public var checks: CheckState
     public var hasConflicts: Bool
     public var changesRequested: Bool
+    public var title: String
 
     public init(repo: String, number: Int, url: URL, isMine: Bool = false, isDependencyUpdate: Bool = false,
-                checks: CheckState = .none, hasConflicts: Bool = false, changesRequested: Bool = false) {
+                checks: CheckState = .none, hasConflicts: Bool = false, changesRequested: Bool = false,
+                title: String = "") {
         self.repo = repo
         self.number = number
         self.url = url
@@ -49,6 +51,7 @@ public struct PullRequest: Sendable {
         self.checks = checks
         self.hasConflicts = hasConflicts
         self.changesRequested = changesRequested
+        self.title = title
     }
 
     var label: String { "\(repo.split(separator: "/").last ?? "") #\(number)" }
