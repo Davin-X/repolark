@@ -23,3 +23,7 @@ The app can only see repositories where its GitHub App is installed.
 - [Security](SECURITY.md)
 
 The name is "repo" + "lark", the bird that sings first in the morning.
+
+## License
+
+[MIT](LICENSE)
