@@ -63,7 +63,9 @@ import ServiceManagement
         }
         Task {
             for await _ in NotificationCenter.default.notifications(named: NSWindow.didBecomeKeyNotification).map({ _ in }) {
-                lookingSince = lookingSince ?? Date()
+                // Settings and the quit question do not show what changed.
+                let elsewhere = NSApp.modalWindow != nil || NSApp.keyWindow?.identifier?.rawValue == "com_apple_SwiftUI_Settings_window"
+                lookingSince = elsewhere ? nil : lookingSince ?? Date()
             }
         }
         Task {
@@ -229,7 +231,8 @@ import ServiceManagement
 
     /// Counts are only known by asking, so ask now and then even if you open nothing.
     private func trackDownloads() async {
-        guard let repos = visible?.repos, downloadsChecked.timeIntervalSinceNow < -3600 else { return }
+        guard let repos = visible?.repos, downloadsChecked.timeIntervalSinceNow < -3600,
+              GitHub.rateLimit.withLock({ $0 })?.isLow() != true else { return }
         downloadsChecked = Date()
         // shortcut: one request per repository with releases, hourly; batch them if someone has hundreds.
         for repo in repos { await loadReleases(repo) }
@@ -287,8 +290,8 @@ import ServiceManagement
             while !Task.isCancelled {
                 await refresh()
                 await trackDownloads()
-                let running = visible?.repos.contains { $0.checks == .running } ?? false
-                try? await Task.sleep(for: .seconds(running ? 60 : 300))
+                let delay = refreshDelay(visible?.repos ?? [], limit: GitHub.rateLimit.withLock { $0 })
+                try? await Task.sleep(for: .seconds(delay))
             }
         }
     }
