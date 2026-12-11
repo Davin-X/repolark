@@ -19,7 +19,7 @@ import ServiceManagement
     /// By "owner/name".
     private(set) var releases: [String: ReleaseHistory] = [:]
     /// Download counts over time, by "owner/name".
-    private(set) var downloadLog: [String: [DownloadSample]] = Account.stored("downloads") ?? [:]
+    private(set) var downloadLog: [String: [DownloadSample]] = Account.stored("appDownloads") ?? [:]
     /// How things were when you last looked, by "owner/name".
     private var looked: [String: Mark] = Account.stored("looked") ?? [:]
     private var downloadsChecked = Date.distantPast
@@ -49,6 +49,12 @@ import ServiceManagement
 
     init(demo: Bool) {
         isDemo = demo
+        // One time: old download counts included checksum files, so they and the marks made from them start over.
+        if !demo, UserDefaults.standard.object(forKey: "downloads") != nil {
+            looked = looked.mapValues { var mark = $0; mark.downloads = nil; return mark }
+            store(looked, "looked")
+            UserDefaults.standard.removeObject(forKey: "downloads")
+        }
         if demo {
             fetched = .demo
             reasons = Snapshot.demoReasons
@@ -140,7 +146,7 @@ import ServiceManagement
         UserDefaults.standard.removeObject(forKey: "seen")
         UserDefaults.standard.removeObject(forKey: "failingSince")
         UserDefaults.standard.removeObject(forKey: "looked")
-        UserDefaults.standard.removeObject(forKey: "downloads")
+        UserDefaults.standard.removeObject(forKey: "appDownloads")
         looked = [:]
         downloadLog = [:]
         downloadsChecked = .distantPast
@@ -205,7 +211,7 @@ import ServiceManagement
         releases[repo.id] = found
         let counts = Dictionary(found.recent.map { ($0.tag, $0.downloads) }) { $1 }
         downloadLog[repo.id] = (downloadLog[repo.id] ?? []).recording(counts)
-        store(downloadLog, "downloads")
+        store(downloadLog, "appDownloads")
         startMarks()
     }
 

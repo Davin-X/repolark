@@ -43,7 +43,7 @@ final class RulesTests: XCTestCase {
         let menu = Menu(Snapshot(account: "me", repos: repos, inbox: inbox))
         XCTAssertEqual(menu.needsYou.map(\.kind), [.broken, .review, .warning, .pullRequest])
         XCTAssertEqual(menu.needsYou.last?.note, "from sam")
-        XCTAssertEqual(menu.worthALook.map(\.note), ["1 alert"])
+        XCTAssertEqual(menu.worthALook.map(\.note), ["1 security alert · highest: low"])
         XCTAssertEqual(menu.dependencyUpdates, 2)
         XCTAssertEqual(menu.updatesReady, 1)
         XCTAssertEqual(menu.stuckUpdates.map(\.note), ["conflicts"])
@@ -59,7 +59,7 @@ final class RulesTests: XCTestCase {
         broken.checkRuns = [Check(name: "lint", url: run), Check(name: "e2e"), Check(name: "docs")]
         broken.failingSince = now.addingTimeInterval(-3 * 86400)
         let row = Menu(Snapshot(account: "me", repos: [broken], inbox: Inbox()), now: now).needsYou[0]
-        XCTAssertEqual(row.note, "main failing 3 days · lint, e2e +1")
+        XCTAssertEqual(row.note, "main failing 3 days · checks: lint, e2e +1")
         XCTAssertEqual(row.url, run)
     }
 
@@ -226,5 +226,12 @@ final class HealthTests: XCTestCase {
         ], inbox: nil)
         XCTAssertEqual(snapshot.health.map(\.health), [.broken, .running, .healthy, .noChecks, .unknown])
         XCTAssertEqual(snapshot.health.map(\.count), [1, 1, 1, 1, 1])
+    }
+
+    func testChecksumFilesAreNotDownloads() {
+        let files = ["App.dmg", "SHA256SUMS.txt", "App.dmg.sha256", "App.dmg.asc", "checksums.txt"]
+            .map { Release.File(name: $0, downloads: 3) }
+        XCTAssertEqual(Release(tag: "v1", url: URL(string: "https://github.com")!, files: files).downloads, 3)
+        XCTAssertEqual(Release(tag: "v1", url: URL(string: "https://github.com")!, files: files).downloadFiles.count, 1)
     }
 }

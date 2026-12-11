@@ -148,5 +148,11 @@ final class GitHubTests: XCTestCase {
         XCTAssertEqual(repo.riskyPackages[0].fixedIn, "10.0")
         XCTAssertEqual(repo.riskyPackages[0].summary, "bad")
         XCTAssertNil(repo.riskyPackages[1].fixedIn)
+        XCTAssertEqual(repo.riskyPackages[0].fixNote, "Fix: update to 10.0")
+        var partly = repo
+        partly.advisories = [Advisory(package: "c", summary: "x", fixedIn: "1.0"), Advisory(package: "c", summary: "y")]
+        XCTAssertEqual(partly.riskyPackages[0].fixNote, "Fix available for 1 of 2 alerts")
+        partly.advisories.removeFirst()
+        XCTAssertEqual(partly.riskyPackages[0].fixNote, "No fix available")
     }
 }

@@ -150,7 +150,7 @@ struct MenuView: View {
 
     private func link(_ row: Row) -> some View {
         Link(destination: row.url) {
-            card(row.kind.look, Text(verbatim: row.title), row.note)
+            card(row.look, Text(verbatim: row.title), row.note)
         }
         .buttonStyle(.plain)
         .help("\(row.note)\nRight-click to mute")
@@ -196,5 +196,13 @@ extension Row.Kind {
         case .review: ("arrow.up.right.circle.fill", .blue, "Review")
         case .pullRequest: ("arrow.triangle.pull", .blue, "Pull request")
         }
+    }
+}
+
+extension Row {
+    var look: (symbol: String, color: Color, label: String) {
+        var look = kind.look
+        if isSecurity { (look.symbol, look.label) = ("exclamationmark.shield.fill", "Security alerts") }
+        return look
     }
 }

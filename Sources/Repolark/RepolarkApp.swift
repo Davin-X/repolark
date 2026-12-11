@@ -58,6 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DashboardView(account: account, dashboard: dashboard)
         }
         .defaultSize(width: 1080, height: 700)
+        .commands {
+            // refresh() ignores a second press and a signed-out one by itself.
+            CommandGroup(after: .toolbar) {
+                Button("Search") {
+                    dashboard.searchRequests += 1
+                }
+                .keyboardShortcut("f")
+                Button("Refresh") { Task { await account.refresh() } }.keyboardShortcut("r")
+            }
+        }
         Settings {
             SettingsView(account: account)
         }
