@@ -57,7 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Window("Repolark", id: "dashboard") {
             DashboardView(account: account, dashboard: dashboard)
         }
-        .defaultSize(width: 1080, height: 700)
+        .defaultSize(width: 1100, height: 700)
+        // Keeps the tall bar now that the dashboard hides the stock title.
+        .windowToolbarStyle(.unified)
         .commands {
             // refresh() ignores a second press and a signed-out one by itself.
             CommandGroup(after: .toolbar) {
@@ -66,6 +68,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 .keyboardShortcut("f")
                 Button("Refresh") { Task { await account.refresh() } }.keyboardShortcut("r")
+            }
+            // The only way to switch tabs while the sidebar is hidden.
+            CommandMenu("Go") {
+                ForEach(Array(RepoFilter.allCases.enumerated()), id: \.offset) { index, filter in
+                    Button(DashboardView.title(filter)) { dashboard.filter = filter }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
             }
         }
         Settings {
