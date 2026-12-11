@@ -127,7 +127,7 @@ public enum GitHub {
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
           latestRelease { tagName url publishedAt }
           newest: releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url publishedAt isDraft isPrerelease } }
-          vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity package { name } firstPatchedVersion { identifier } } securityAdvisory { summary } } }
+          vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity package { name ecosystem } firstPatchedVersion { identifier } } securityAdvisory { summary } } }
           defaultBranchRef { name target { ... on Commit { committedDate messageHeadline statusCheckRollup { state
             contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { id name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
           } } } }
@@ -247,10 +247,10 @@ public enum GitHub {
                 let worst = found.nodes.compactMap { severity($0?.securityVulnerability.severity) }.max()
                 alerts = .open(count: found.totalCount, worst: worst)
                 advisories = found.nodes.compactMap { alert in
-                    guard let alert, let package = alert.securityVulnerability.package?.name else { return nil }
-                    return Advisory(package: package, summary: alert.securityAdvisory?.summary ?? "",
+                    guard let alert, let package = alert.securityVulnerability.package else { return nil }
+                    return Advisory(package: package.name, summary: alert.securityAdvisory?.summary ?? "",
                                     severity: severity(alert.securityVulnerability.severity),
-                                    fixedIn: alert.securityVulnerability.firstPatchedVersion?.identifier)
+                                    fixedIn: alert.securityVulnerability.firstPatchedVersion?.identifier, ecosystem: package.ecosystem)
                 }
             }
             let commit = node.defaultBranchRef?.target
@@ -439,7 +439,10 @@ private struct ReposData: Decodable {
     }
     struct Alert: Decodable {
         struct Vulnerability: Decodable {
-            struct Package: Decodable { var name: String }
+            struct Package: Decodable {
+                var name: String
+                var ecosystem: String?
+            }
             struct Version: Decodable { var identifier: String }
             var severity: String
             var package: Package?

@@ -252,4 +252,20 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual(Release(tag: "v1", url: URL(string: "https://github.com")!, files: files).downloads, 3)
         XCTAssertEqual(Release(tag: "v1", url: URL(string: "https://github.com")!, files: files).downloadFiles.count, 1)
     }
+
+    func testAPackageInSeveralRepositoriesIsListedOnce() {
+        func repo(_ name: String, _ advisories: [Advisory]) -> Repo {
+            Repo(id: "me/\(name)", url: URL(string: "https://example.com")!, advisories: advisories)
+        }
+        let found = Snapshot(account: "me", repos: [
+            repo("a", [Advisory(package: "x", summary: "", severity: .low, fixedIn: "9.0", ecosystem: "NPM"),
+                       Advisory(package: "y", summary: "", ecosystem: "NPM")]),
+            repo("b", [Advisory(package: "x", summary: "", severity: .high, fixedIn: "10.0", ecosystem: "NPM")]),
+            repo("c", [Advisory(package: "y", summary: "", ecosystem: "PIP")]),
+        ], inbox: nil).sharedPackages
+        XCTAssertEqual(found.map(\.package.name), ["x"])
+        XCTAssertEqual(found.first?.repos, ["me/a", "me/b"])
+        XCTAssertEqual(found.first?.package.fixedIn, "10.0")
+        XCTAssertEqual(found.first?.package.worst, .high)
+    }
 }

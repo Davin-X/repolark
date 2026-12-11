@@ -185,15 +185,20 @@ struct DashboardView: View {
             if filter == .releases, let week = weekOfDownloads {
                 Text(week).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(8)
             }
+            let shared = filter == .dependencyUpdates ? sharedPackages : []
             if account.snapshot == nil {
                 message(account.isSignedIn ? "Reading GitHub…" : "Sign in to see your repositories.")
             } else if entries.isEmpty {
                 if filter == .inbox && !account.changes.isEmpty { sinceCard.padding(12) }
+                if !shared.isEmpty { ScrollView { sharedCard(shared).padding(12) } }
                 ContentUnavailableView(emptyMessage(filter), systemImage: symbol(filter))
             } else {
                 List(selection: Binding(get: { selected }, set: { dashboard.selection = $0 })) {
                     if filter == .inbox && !account.changes.isEmpty {
                         sinceCard.padding(.bottom, 6).listRowSeparator(.hidden).selectionDisabled()
+                    }
+                    if !shared.isEmpty {
+                        sharedCard(shared).padding(.bottom, 6).listRowSeparator(.hidden).selectionDisabled()
                     }
                     ForEach(entries) { entry in
                         HStack(spacing: 10) {
@@ -231,6 +236,51 @@ struct DashboardView: View {
                     .buttonStyle(.link).font(.callout).padding(8)
             }
         }
+    }
+
+    private var sharedPackages: [SharedPackage] {
+        let search = dashboard.search
+        return (account.visible?.sharedPackages ?? []).filter { shared in
+            search.isEmpty || ([shared.package.name] + shared.repos).contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+    }
+
+    private func sharedCard(_ shared: [SharedPackage]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Vulnerable in several repositories").font(.headline).accessibilityAddTraits(.isHeader)
+            // shortcut: shows the five that reach the most repositories, add a full list if people have more.
+            ForEach(Array(shared.prefix(5).enumerated()), id: \.offset) { _, item in
+                Divider()
+                HStack(alignment: .top, spacing: 10) {
+                    severityTag(item.package.worst)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: "\(item.package.name) · \(item.repos.count) repositories").fontWeight(.semibold)
+                        fixLine(item.package)
+                        ForEach(item.repos, id: \.self) { id in
+                            if let repo = account.snapshot?.repos.first(where: { $0.id == id }) {
+                                Link(repo.name, destination: repo.url.appending(path: "security/dependabot"))
+                                    .font(.callout)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .card()
+    }
+
+    /// The checkmark says at a glance which ones you can fix now.
+    private func fixLine(_ package: RiskyPackage) -> some View {
+        Label {
+            Text(verbatim: package.fixNote).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.primary)
+        } icon: {
+            Image(systemName: package.fixedIn == nil ? "minus.circle" : "checkmark.circle.fill")
+                .foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
+                .accessibilityHidden(true)
+        }
+        .font(.callout)
     }
 
     private func emptyMessage(_ filter: RepoFilter) -> String {
@@ -519,22 +569,14 @@ struct DashboardView: View {
         let across = repo.advisories.count == count
             ? " across \(packages.count) \(packages.count == 1 ? "dependency" : "dependencies")" : ""
         return section("\(count) alert\(count == 1 ? "" : "s")\(across)", "shield.lefthalf.filled", repo.alerts.isSerious ? .red : .rlWarning) {
-            ForEach(Array(packages.prefix(5).enumerated()), id: \.element.name) { offset, package in
+            ForEach(Array(packages.prefix(5).enumerated()), id: \.offset) { offset, package in
                 if offset > 0 { Divider() }
                 HStack(alignment: .top, spacing: 10) {
                     severityTag(package.worst)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: package.count > 1 ? "\(package.name) · \(package.count) alerts" : package.name)
                             .fontWeight(.semibold)
-                        // The checkmark says at a glance which ones you can fix now.
-                        Label {
-                            Text(verbatim: package.fixNote).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.primary)
-                        } icon: {
-                            Image(systemName: package.fixedIn == nil ? "minus.circle" : "checkmark.circle.fill")
-                                .foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
-                                .accessibilityHidden(true)
-                        }
-                        .font(.callout)
+                        fixLine(package)
                         Text(verbatim: package.summary).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

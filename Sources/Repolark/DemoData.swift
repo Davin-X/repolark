@@ -40,10 +40,12 @@ extension Snapshot {
                  checkRuns: [Check(name: "lint", id: "lint"), Check(name: "e2e", id: "e2e"), Check(name: "build", state: .passing)],
                  lastCommit: "Add rate limiting", lastCommitDate: Date().addingTimeInterval(-3 * 86400),
                  failingSince: Date().addingTimeInterval(-3 * 86400)),
-            Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 2, worst: .low), pullRequests: [
+            Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 1, worst: .moderate), pullRequests: [
                 PullRequest(repo: "octocat/cli", number: 12, url: url("cli/pull/12"), isDependencyUpdate: true, checks: .passing),
                 PullRequest(repo: "octocat/cli", number: 9, url: url("cli/pull/9"), checks: .failing,
                             title: "Add a --json flag", author: "hubot"),
+            ], advisories: [
+                Advisory(package: "lodash", summary: "Prototype pollution", severity: .moderate, fixedIn: "4.17.20"),
             ]),
             Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 3, worst: .high), advisories: [
                 Advisory(package: "lodash", summary: "Command injection in template", severity: .high, fixedIn: "4.17.21"),

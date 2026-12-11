@@ -35,8 +35,11 @@ public struct Advisory: Sendable, Equatable {
     public var severity: Severity?
     /// nil when no fixed version exists.
     public var fixedIn: String?
+    /// "NPM", "PIP"…: the same name in two of these is two packages.
+    public var ecosystem: String?
 
-    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil) {
+    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil, ecosystem: String? = nil) {
+        self.ecosystem = ecosystem
         self.package = package
         self.summary = summary
         self.severity = severity
@@ -55,6 +58,23 @@ public struct RiskyPackage: Sendable, Equatable {
     public var fixedIn: String?
     /// How many of the alerts have a fixed version.
     public var fixable: Int
+    public var ecosystem: String?
+
+    fileprivate static func key(_ advisory: Advisory) -> String { "\(advisory.ecosystem ?? "") \(advisory.package)" }
+
+    /// Worst first, then the ones with the most alerts.
+    fileprivate static func ranked(_ advisories: [Advisory]) -> [RiskyPackage] {
+        Dictionary(grouping: advisories, by: key).values.map { found in
+            let worst = found.max { ($0.severity?.rawValue ?? -1) < ($1.severity?.rawValue ?? -1) }!
+            let fixes = found.compactMap(\.fixedIn)
+            // shortcut: the highest fixed version can be a major upgrade for one repository, compare per major version if that misleads.
+            return RiskyPackage(name: worst.package, count: found.count, worst: worst.severity, summary: worst.summary,
+                                fixedIn: fixes.count == found.count
+                                    ? fixes.max { $0.compare($1, options: .numeric) == .orderedAscending } : nil,
+                                fixable: fixes.count, ecosystem: worst.ecosystem)
+        }
+        .sorted { (-($0.worst?.rawValue ?? -1), -$0.count, $0.name, $0.ecosystem ?? "") < (-($1.worst?.rawValue ?? -1), -$1.count, $1.name, $1.ecosystem ?? "") }
+    }
 
     public var fixNote: String {
         if let fixedIn { "Fix: update to \(fixedIn)" }
@@ -225,17 +245,29 @@ public struct Repo: Sendable {
     public var name: String { String(id.split(separator: "/").last ?? "") }
     public var failedChecks: [Check] { checkRuns.filter { $0.state == .failing && !$0.isIgnored } }
 
-    /// Worst first, then the ones with the most alerts.
-    public var riskyPackages: [RiskyPackage] {
-        Dictionary(grouping: advisories, by: \.package).map { name, found in
-            let worst = found.max { ($0.severity?.rawValue ?? -1) < ($1.severity?.rawValue ?? -1) }!
-            let fixes = found.compactMap(\.fixedIn)
-            return RiskyPackage(name: name, count: found.count, worst: worst.severity, summary: worst.summary,
-                                fixedIn: fixes.count == found.count
-                                    ? fixes.max { $0.compare($1, options: .numeric) == .orderedAscending } : nil,
-                                fixable: fixes.count)
+    public var riskyPackages: [RiskyPackage] { RiskyPackage.ranked(advisories) }
+}
+
+/// One vulnerable package that several repositories use.
+public struct SharedPackage: Sendable, Equatable {
+    public var package: RiskyPackage
+    /// "owner/name"
+    public var repos: [String]
+}
+
+extension Snapshot {
+    /// The update that helps the most repositories first. Pass `visible`, so muted ones stay out.
+    public var sharedPackages: [SharedPackage] {
+        var users: [String: [String]] = [:]
+        for repo in repos {
+            for key in Set(repo.advisories.map(RiskyPackage.key)) { users[key, default: []].append(repo.id) }
         }
-        .sorted { (-($0.worst?.rawValue ?? -1), -$0.count, $0.name) < (-($1.worst?.rawValue ?? -1), -$1.count, $1.name) }
+        let shared = repos.flatMap(\.advisories).filter { users[RiskyPackage.key($0), default: []].count > 1 }
+        return RiskyPackage.ranked(shared).enumerated().map { rank, package in
+            (rank, SharedPackage(package: package, repos: users["\(package.ecosystem ?? "") \(package.name)", default: []].sorted()))
+        }
+        .sorted { (-$0.1.repos.count, $0.0) < (-$1.1.repos.count, $1.0) }
+        .map(\.1)
     }
 }
 
