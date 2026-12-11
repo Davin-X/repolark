@@ -29,7 +29,6 @@ struct DashboardView: View {
     let account: Account
     let dashboard: Dashboard
     @Environment(\.openURL) private var openURL
-    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var dashboard = dashboard
@@ -37,7 +36,7 @@ struct DashboardView: View {
         let entries = entries(filter)
         // The first item is open until you pick one, so the details are never blank.
         let selected = entries.first { $0.id == dashboard.selection } ?? entries.first
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView {
             List(RepoFilter.allCases, id: \.self, selection: $dashboard.filter) { filter in
                 let count = count(filter)
                 Label {
@@ -93,9 +92,7 @@ struct DashboardView: View {
                         .frame(width: 170)
                 }
             }
-            // Wide enough for the tab name and the search box side by side; with the sidebar
-            // hidden its buttons move here too, so the search box would cross the column edge.
-            .navigationSplitViewColumnWidth(min: columns == .all ? 360 : 500, ideal: columns == .all ? 380 : 500, max: 520)
+            .navigationSplitViewColumnWidth(min: 360, ideal: 380, max: 460)
         } detail: {
             Group {
                 if !account.isSignedIn && account.snapshot == nil {
@@ -110,8 +107,6 @@ struct DashboardView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
-            // Takes up the rest of the bar, so the search box stays beside the tab name.
-            .toolbar { ToolbarItem(placement: .primaryAction) { Spacer() } }
         }
         // No grey band: its edge never lined up with the sidebar's.
         .toolbarBackground(.hidden, for: .windowToolbar)
