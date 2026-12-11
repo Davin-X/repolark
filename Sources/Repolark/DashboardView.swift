@@ -29,6 +29,7 @@ struct DashboardView: View {
     let account: Account
     let dashboard: Dashboard
     @Environment(\.openURL) private var openURL
+    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var dashboard = dashboard
@@ -36,7 +37,7 @@ struct DashboardView: View {
         let entries = entries(filter)
         // The first item is open until you pick one, so the details are never blank.
         let selected = entries.first { $0.id == dashboard.selection } ?? entries.first
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(RepoFilter.allCases, id: \.self, selection: $dashboard.filter) { filter in
                 let count = count(filter)
                 Label {
@@ -63,7 +64,7 @@ struct DashboardView: View {
                     Spacer()
                     if let updated = account.updated {
                         Text("Refreshed \(updated.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
                     }
                 }
                 .labelStyle(.iconOnly)
@@ -77,7 +78,7 @@ struct DashboardView: View {
             // On the sidebar, so it sits beside the collapse button.
             .toolbar { ToolbarItem { RefreshButton(account: account) } }
             // Room for both buttons and "Refreshed 12:00 PM" on one line.
-            .navigationSplitViewColumnWidth(210)
+            .navigationSplitViewColumnWidth(220)
         } content: {
             list(entries, filter, selected: selected?.id)
             // Same colour as the details, so only the sidebar stands apart.
@@ -92,8 +93,9 @@ struct DashboardView: View {
                         .frame(width: 170)
                 }
             }
-            // Wide enough for the tab name and the search box side by side.
-            .navigationSplitViewColumnWidth(min: 360, ideal: 380, max: 460)
+            // Wide enough for the tab name and the search box side by side; with the sidebar
+            // hidden its buttons move here too, so the search box would cross the column edge.
+            .navigationSplitViewColumnWidth(min: columns == .all ? 360 : 500, ideal: columns == .all ? 380 : 500, max: 520)
         } detail: {
             Group {
                 if !account.isSignedIn && account.snapshot == nil {
