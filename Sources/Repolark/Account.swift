@@ -16,6 +16,10 @@ import ServiceManagement
     private(set) var ignored = (UserDefaults.standard.dictionary(forKey: "ignored") as? [String: [String]] ?? [:])
         .mapValues(Set.init) { didSet { update() } }
     private(set) var updated: Date?
+    /// By "owner/name".
+    private(set) var releases: [String: ReleaseHistory] = [:]
+    /// By check id. A finished run never changes, so each is asked once.
+    private(set) var reasons: [String: FailureReason] = [:]
     private(set) var problem: String?
     private(set) var code: GitHub.DeviceCode?
     private(set) var isSignedIn = false
@@ -41,6 +45,8 @@ import ServiceManagement
         isDemo = demo
         if demo {
             fetched = .demo
+            reasons = Snapshot.demoReasons
+            releases = Snapshot.demoReleases
             update() // didSet does not run in init
         } else if let saved = Keychain.load() {
             token = saved
@@ -111,6 +117,8 @@ import ServiceManagement
         tokenUnsaved = false
         token = nil
         fetched = nil
+        reasons = [:]
+        releases = [:]
         updated = nil
         isSignedIn = false
         isBusy = false
@@ -146,6 +154,24 @@ import ServiceManagement
             // The last good answer stays on screen, marked as old.
             problem = "Could not refresh. \(error.localizedDescription)"
         }
+    }
+
+    /// Finds out why the failed checks of one repository failed.
+    func explain(_ repo: Repo) async {
+        let ids = repo.failedChecks.compactMap(\.id).filter { reasons[$0] == nil }
+        guard !ids.isEmpty, let token else { return }
+        let started = session
+        // If this fails the check still links to its log, and the next look asks again.
+        guard let found = try? await GitHub.reasons(ids, token: token), started == session else { return }
+        reasons.merge(found) { $1 }
+    }
+
+    /// Asked every time you open a repository, because download counts keep moving.
+    func loadReleases(_ repo: Repo) async {
+        guard repo.latestRelease != nil, let token else { return }
+        let started = session
+        guard let found = try? await GitHub.releases(repo.id, token: token), started == session else { return }
+        releases[repo.id] = found
     }
 
     func setOpensAtLogin(_ on: Bool) {

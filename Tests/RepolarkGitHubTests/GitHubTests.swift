@@ -110,4 +110,35 @@ final class GitHubTests: XCTestCase {
         XCTAssertTrue(GitHub.Token(access: "a", expires: now).needsRefresh)
         XCTAssertFalse(GitHub.Token(access: "a").needsRefresh)
     }
+
+    func testReasons() throws {
+        let steps = #""steps":{"nodes":[{"name":"Set up","conclusion":"SUCCESS"},{"name":"Test","conclusion":"FAILURE"}]}"#
+        let notes = #""annotations":{"nodes":[{"message":"old node","annotationLevel":"WARNING"},{"message":"Process completed with exit code 1.","annotationLevel":"FAILURE"},{"message":"boom","annotationLevel":"FAILURE"}]}"#
+        let data = #"{"data":{"nodes":[{"id":"a",\#(steps),\#(notes)},null,{}]}}"#
+        XCTAssertEqual(try GitHub.parseReasons(Data(data.utf8)), ["a": FailureReason(step: "Test", messages: ["boom"])])
+        XCTAssertThrowsError(try GitHub.parseReasons(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
+    }
+
+    func testReleases() throws {
+        let asset = #"{"nodes":[{"name":"a.zip","downloadCount":3},{"name":"a.dmg","downloadCount":4}]}"#
+        let nodes = #"[{"tagName":"v2","url":"https://github.com/me/a/releases/tag/v2","isDraft":true},{"tagName":"v1","url":"https://github.com/me/a/releases/tag/v1","releaseAssets":\#(asset)}]"#
+        let history = try GitHub.parseReleases(Data(#"{"data":{"repository":{"releases":{"totalCount":2,"nodes":\#(nodes)}}}}"#.utf8))
+        XCTAssertEqual(history.total, 1)
+        XCTAssertEqual(history.recent.map(\.tag), ["v1"])
+        XCTAssertEqual(history.downloads, 7)
+        XCTAssertThrowsError(try GitHub.parseReleases(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
+    }
+
+    func testRiskyPackages() {
+        let repo = Repo(id: "me/a", url: URL(string: "https://github.com/me/a")!, advisories: [
+            Advisory(package: "b", summary: "mild", severity: .low, fixedIn: "2.0"),
+            Advisory(package: "a", summary: "old", severity: .moderate, fixedIn: "9.0"),
+            Advisory(package: "a", summary: "bad", severity: .critical, fixedIn: "10.0"),
+            Advisory(package: "b", summary: "no fix", severity: .high),
+        ])
+        XCTAssertEqual(repo.riskyPackages.map(\.name), ["a", "b"])
+        XCTAssertEqual(repo.riskyPackages[0].fixedIn, "10.0")
+        XCTAssertEqual(repo.riskyPackages[0].summary, "bad")
+        XCTAssertNil(repo.riskyPackages[1].fixedIn)
+    }
 }

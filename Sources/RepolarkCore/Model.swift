@@ -28,17 +28,102 @@ public enum Alerts: Sendable, Equatable {
     }
 }
 
+/// One security alert.
+public struct Advisory: Sendable, Equatable {
+    public var package: String
+    public var summary: String
+    public var severity: Severity?
+    /// nil when no fixed version exists.
+    public var fixedIn: String?
+
+    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil) {
+        self.package = package
+        self.summary = summary
+        self.severity = severity
+        self.fixedIn = fixedIn
+    }
+}
+
+/// A package with open alerts: one update usually clears all of them.
+public struct RiskyPackage: Sendable, Equatable {
+    public var name: String
+    public var count: Int
+    public var worst: Severity?
+    /// What the worst alert says.
+    public var summary: String
+    /// The version that clears every alert; nil when any of them has no fix.
+    public var fixedIn: String?
+}
+
+/// Why a check failed.
+public struct FailureReason: Sendable, Equatable {
+    public var step: String?
+    public var messages: [String]
+
+    public init(step: String? = nil, messages: [String] = []) {
+        self.step = step
+        self.messages = messages
+    }
+}
+
+public struct Release: Sendable, Equatable {
+    public struct File: Sendable, Equatable {
+        public var name: String
+        public var downloads: Int
+
+        public init(name: String, downloads: Int) {
+            self.name = name
+            self.downloads = downloads
+        }
+    }
+
+    public var tag: String
+    /// The release's own download page.
+    public var url: URL
+    public var date: Date?
+    public var isPrerelease: Bool
+    /// Uploaded files only: GitHub does not count the source code archives.
+    public var files: [File]
+
+    public init(tag: String, url: URL, date: Date? = nil, isPrerelease: Bool = false, files: [File] = []) {
+        self.tag = tag
+        self.url = url
+        self.date = date
+        self.isPrerelease = isPrerelease
+        self.files = files
+    }
+
+    public var downloads: Int { files.reduce(0) { $0 + $1.downloads } }
+}
+
+/// The newest releases of one repository.
+public struct ReleaseHistory: Sendable, Equatable {
+    /// Can be more than were fetched.
+    public var total: Int
+    public var recent: [Release]
+
+    public init(total: Int, recent: [Release]) {
+        self.total = total
+        self.recent = recent
+    }
+
+    public var downloads: Int { recent.reduce(0) { $0 + $1.downloads } }
+}
+
 /// One check on the default branch.
 public struct Check: Sendable, Equatable {
     public var name: String
+    /// The service's id, used to ask why it failed.
+    public var id: String?
     /// The run's own page, when the service gives one.
     public var url: URL?
     public var state: CheckState
     /// You said this one must not turn the repository red.
     public var isIgnored: Bool
 
-    public init(name: String, url: URL? = nil, state: CheckState = .failing, isIgnored: Bool = false) {
+    public init(name: String, id: String? = nil, url: URL? = nil, state: CheckState = .failing, isIgnored: Bool = false) {
         self.name = name
+        self.id = id
         self.url = url
         self.state = state
         self.isIgnored = isIgnored
@@ -85,6 +170,9 @@ public struct Repo: Sendable {
     public var alerts: Alerts
     public var pullRequests: [PullRequest]
     public var checkRuns: [Check]
+    public var advisories: [Advisory]
+    /// Without its files; those are asked for when you open the repository.
+    public var latestRelease: Release?
     /// False when the service did not send every check.
     public var hasAllChecks: Bool
     public var lastCommit: String?
@@ -97,7 +185,9 @@ public struct Repo: Sendable {
     public init(id: String, url: URL, defaultBranch: String = "main", checks: CheckState = .none,
                 alerts: Alerts = .unavailable, pullRequests: [PullRequest] = [], checkRuns: [Check] = [],
                 hasAllChecks: Bool = true, lastCommit: String? = nil, lastCommitDate: Date? = nil,
-                failingSince: Date? = nil, isIncomplete: Bool = false) {
+                failingSince: Date? = nil, isIncomplete: Bool = false, advisories: [Advisory] = [], latestRelease: Release? = nil) {
+        self.latestRelease = latestRelease
+        self.advisories = advisories
         self.checkRuns = checkRuns
         self.hasAllChecks = hasAllChecks
         self.lastCommit = lastCommit
@@ -114,6 +204,18 @@ public struct Repo: Sendable {
 
     public var name: String { String(id.split(separator: "/").last ?? "") }
     public var failedChecks: [Check] { checkRuns.filter { $0.state == .failing && !$0.isIgnored } }
+
+    /// Worst first, then the ones with the most alerts.
+    public var riskyPackages: [RiskyPackage] {
+        Dictionary(grouping: advisories, by: \.package).map { name, found in
+            let worst = found.max { ($0.severity?.rawValue ?? -1) < ($1.severity?.rawValue ?? -1) }!
+            let fixes = found.compactMap(\.fixedIn)
+            return RiskyPackage(name: name, count: found.count, worst: worst.severity, summary: worst.summary,
+                                fixedIn: fixes.count == found.count
+                                    ? fixes.max { $0.compare($1, options: .numeric) == .orderedAscending } : nil)
+        }
+        .sorted { (-($0.worst?.rawValue ?? -1), -$0.count, $0.name) < (-($1.worst?.rawValue ?? -1), -$1.count, $1.name) }
+    }
 }
 
 /// Pull requests outside your own repositories.

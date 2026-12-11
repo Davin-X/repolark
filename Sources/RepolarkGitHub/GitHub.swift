@@ -116,9 +116,10 @@ public enum GitHub {
       repositories(first: 50, after: $cursor, affiliations: [OWNER, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, ORGANIZATION_MEMBER], isArchived: false, orderBy: {field: PUSHED_AT, direction: DESC}) {
         pageInfo { hasNextPage endCursor }
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
-          vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity } } }
+          latestRelease { tagName url publishedAt }
+          vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity package { name } firstPatchedVersion { identifier } } securityAdvisory { summary } } }
           defaultBranchRef { name target { ... on Commit { committedDate messageHeadline statusCheckRollup { state
-            contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
+            contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { id name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
           } } } }
           pullRequests(states: OPEN, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \(prFields) } }
         }
@@ -162,6 +163,48 @@ public enum GitHub {
         return Snapshot(account: account, repos: repos, inbox: inbox, avatar: avatar)
     }
 
+    /// Asked only for the repository you are looking at: inside the main query it would cost far too much.
+    public static func reasons(_ ids: [String], token: Token) async throws -> [String: FailureReason] {
+        // A JSON array of strings is also a GraphQL list, safely quoted.
+        let list = String(decoding: try JSONEncoder().encode(ids), as: UTF8.self)
+        let query = "query { nodes(ids: \(list)) { ... on CheckRun { id steps(first: 50) { nodes { name conclusion } } annotations(first: 20) { nodes { message annotationLevel } } } } }"
+        return try parseReasons(await graphQL(query, cursor: nil, token: token))
+    }
+
+    static func parseReasons(_ data: Data) throws -> [String: FailureReason] {
+        let reply = try JSONDecoder().decode(Reply<ReasonsData>.self, from: data)
+        guard let found = reply.data else { throw Failure(reply.errors?.first?.message ?? "GitHub sent no data.") }
+        return found.nodes.reduce(into: [:]) { reasons, node in
+            guard let node, let id = node.id else { return }
+            let step = node.steps?.nodes.compactMap { $0 }.first { $0.conclusion == "FAILURE" }?.name
+            let errors = node.annotations?.nodes.compactMap { $0 }.filter { $0.annotationLevel == "FAILURE" }.map(\.message) ?? []
+            // "exit code 1" says nothing when there is a real message.
+            let useful = errors.filter { !$0.hasPrefix("Process completed with exit code") }
+            reasons[id] = FailureReason(step: step, messages: Array((useful.isEmpty ? errors : useful).prefix(3)))
+        }
+    }
+
+    /// Asked only for the repository you are looking at, like the failure reasons.
+    public static func releases(_ repo: String, token: Token) async throws -> ReleaseHistory {
+        let parts = repo.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { throw Failure("Not a repository name.") }
+        // A JSON string is also a GraphQL string, safely quoted.
+        let quoted = try parts.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+        // shortcut: the newest 20 releases and 30 files each, page through them if someone needs older totals.
+        let query = "query { repository(owner: \(quoted[0]), name: \(quoted[1])) { releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { tagName url publishedAt isDraft isPrerelease releaseAssets(first: 30) { nodes { name downloadCount } } } } } }"
+        return try parseReleases(await graphQL(query, cursor: nil, token: token))
+    }
+
+    static func parseReleases(_ data: Data) throws -> ReleaseHistory {
+        let reply = try JSONDecoder().decode(Reply<ReleasesData>.self, from: data)
+        guard reply.errors?.isEmpty ?? true, let found = reply.data?.repository?.releases else {
+            throw Failure(reply.errors?.first?.message ?? "GitHub sent no data.")
+        }
+        let nodes = found.nodes.compactMap { $0 }
+        let drafts = nodes.filter { $0.isDraft == true }.count
+        return ReleaseHistory(total: found.totalCount - drafts, recent: nodes.filter { $0.isDraft != true }.map(\.release))
+    }
+
     private static func graphQL(_ query: String, cursor: String?, token: Token) async throws -> Data {
         struct Body: Encodable {
             let query: String
@@ -188,10 +231,17 @@ public enum GitHub {
         let repos = try viewer.repositories.nodes.enumerated().map { index, node in
             guard let node else { throw Failure("GitHub left out a repository.") }
             var alerts = Alerts.unavailable
+            var advisories: [Advisory] = []
             // With alerts turned off GitHub can still answer "0", which is not the same as safe.
             if node.hasVulnerabilityAlertsEnabled == true, !refused.contains(index), let found = node.vulnerabilityAlerts {
                 let worst = found.nodes.compactMap { severity($0?.securityVulnerability.severity) }.max()
                 alerts = .open(count: found.totalCount, worst: worst)
+                advisories = found.nodes.compactMap { alert in
+                    guard let alert, let package = alert.securityVulnerability.package?.name else { return nil }
+                    return Advisory(package: package, summary: alert.securityAdvisory?.summary ?? "",
+                                    severity: severity(alert.securityVulnerability.severity),
+                                    fixedIn: alert.securityVulnerability.firstPatchedVersion?.identifier)
+                }
             }
             let commit = node.defaultBranchRef?.target
             let contexts = commit?.statusCheckRollup?.contexts
@@ -207,7 +257,9 @@ public enum GitHub {
                         lastCommit: commit?.messageHeadline,
                         lastCommitDate: date,
                         failingSince: date,
-                        isIncomplete: incomplete.contains(index))
+                        isIncomplete: incomplete.contains(index),
+                        advisories: advisories,
+                        latestRelease: node.latestRelease?.release)
         }
         let page = viewer.repositories.pageInfo
         return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
@@ -293,6 +345,7 @@ private struct CommitNode: Decodable {
 
 /// A check run has name and conclusion; a commit status has context and state.
 private struct Context: Decodable {
+    var id: String?
     var name: String?
     var conclusion: String?
     var detailsUrl: String?
@@ -311,7 +364,7 @@ private struct Context: Decodable {
         }
         // Any CI service can set this link, so only web pages are opened.
         let url = (detailsUrl ?? targetUrl).flatMap { URL(string: $0) }
-        return Check(name: title, url: url?.scheme == "https" ? url : nil, state: result)
+        return Check(name: title, id: id, url: url?.scheme == "https" ? url : nil, state: result)
     }
 }
 
@@ -360,6 +413,7 @@ private struct ReposData: Decodable {
         var hasVulnerabilityAlertsEnabled: Bool?
         var vulnerabilityAlerts: AlertList?
         var defaultBranchRef: Branch?
+        var latestRelease: ReleaseNode?
         var pullRequests: Nodes<PRNode>
     }
     struct AlertList: Decodable {
@@ -367,14 +421,69 @@ private struct ReposData: Decodable {
         var nodes: [Alert?]
     }
     struct Alert: Decodable {
-        struct Vulnerability: Decodable { var severity: String }
+        struct Vulnerability: Decodable {
+            struct Package: Decodable { var name: String }
+            struct Version: Decodable { var identifier: String }
+            var severity: String
+            var package: Package?
+            var firstPatchedVersion: Version?
+        }
+        struct Details: Decodable { var summary: String }
         var securityVulnerability: Vulnerability
+        var securityAdvisory: Details?
     }
     struct Branch: Decodable {
         var name: String
         var target: CommitNode?
     }
     var viewer: Viewer
+}
+
+private struct ReleaseNode: Decodable {
+    struct Asset: Decodable {
+        var name: String
+        var downloadCount: Int
+    }
+    var tagName: String
+    var url: URL
+    var publishedAt: String?
+    var isDraft: Bool?
+    var isPrerelease: Bool?
+    var releaseAssets: Nodes<Asset>?
+
+    var release: Release {
+        Release(tag: tagName, url: url, date: publishedAt.flatMap { ISO8601DateFormatter().date(from: $0) },
+                isPrerelease: isPrerelease ?? false,
+                files: releaseAssets?.nodes.compactMap { $0 }.map { Release.File(name: $0.name, downloads: $0.downloadCount) } ?? [])
+    }
+}
+
+private struct ReleasesData: Decodable {
+    struct Repository: Decodable {
+        struct List: Decodable {
+            var totalCount: Int
+            var nodes: [ReleaseNode?]
+        }
+        var releases: List
+    }
+    var repository: Repository?
+}
+
+private struct ReasonsData: Decodable {
+    struct Node: Decodable {
+        struct Step: Decodable {
+            var name: String
+            var conclusion: String?
+        }
+        struct Annotation: Decodable {
+            var message: String
+            var annotationLevel: String?
+        }
+        var id: String?
+        var steps: Nodes<Step>?
+        var annotations: Nodes<Annotation>?
+    }
+    var nodes: [Node?]
 }
 
 private struct InboxData: Decodable {
