@@ -1,4 +1,5 @@
 import Foundation
+import os
 import RepolarkCore
 
 /// Device flow sign-in and the one fetch that becomes a `Snapshot`. Read-only.
@@ -8,6 +9,9 @@ public enum GitHub {
 
     // Ephemeral, so GitHub's answers are not cached on disk. (UserDefaults still keeps the names of seen breakage.)
     private static let session = URLSession(configuration: .ephemeral)
+
+    /// From GitHub's latest answer, refusals included.
+    public static let rateLimit = OSAllocatedUnfairLock<RateLimit?>(initialState: nil)
 
     public struct Failure: LocalizedError {
         public let errorDescription: String?
@@ -103,7 +107,12 @@ public enum GitHub {
 
     private static func send(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let http = response as? HTTPURLResponse
+        if let remaining = http?.value(forHTTPHeaderField: "x-ratelimit-remaining").flatMap(Int.init),
+           let reset = http?.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init) {
+            rateLimit.withLock { $0 = RateLimit(remaining: remaining, reset: Date(timeIntervalSince1970: reset)) }
+        }
+        let status = http?.statusCode ?? 0
         if status == 401 { throw SignedOut() }
         guard status == 200 else { throw Failure("GitHub answered with error \(status).") }
         return data
@@ -117,11 +126,12 @@ public enum GitHub {
         pageInfo { hasNextPage endCursor }
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
           latestRelease { tagName url publishedAt }
+          newest: releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url publishedAt isDraft isPrerelease } }
           vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity package { name } firstPatchedVersion { identifier } } securityAdvisory { summary } } }
           defaultBranchRef { name target { ... on Commit { committedDate messageHeadline statusCheckRollup { state
             contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { id name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
           } } } }
-          pullRequests(states: OPEN, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \(prFields) } }
+          pullRequests(states: OPEN, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { \(prFields) } }
         }
       }
     } }
@@ -259,7 +269,9 @@ public enum GitHub {
                         failingSince: date,
                         isIncomplete: incomplete.contains(index),
                         advisories: advisories,
-                        latestRelease: node.latestRelease?.release)
+                        // GitHub's "latest" leaves out pre-releases, which may be all there is.
+                        latestRelease: (node.latestRelease ?? node.newest?.nodes.compactMap { $0 }.first { $0.isDraft != true })?.release,
+                        unlistedPullRequests: max(0, (node.pullRequests.totalCount ?? 0) - node.pullRequests.nodes.count))
         }
         let page = viewer.repositories.pageInfo
         return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
@@ -414,7 +426,12 @@ private struct ReposData: Decodable {
         var vulnerabilityAlerts: AlertList?
         var defaultBranchRef: Branch?
         var latestRelease: ReleaseNode?
-        var pullRequests: Nodes<PRNode>
+        var newest: Nodes<ReleaseNode>?
+        var pullRequests: PullRequests
+    }
+    struct PullRequests: Decodable {
+        var totalCount: Int?
+        var nodes: [PRNode?]
     }
     struct AlertList: Decodable {
         var totalCount: Int

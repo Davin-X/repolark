@@ -169,6 +169,8 @@ public struct Repo: Sendable {
     public var checks: CheckState
     public var alerts: Alerts
     public var pullRequests: [PullRequest]
+    /// Open ones beyond those listed.
+    public var unlistedPullRequests: Int
     public var checkRuns: [Check]
     public var advisories: [Advisory]
     /// Without its files; those are asked for when you open the repository.
@@ -185,7 +187,8 @@ public struct Repo: Sendable {
     public init(id: String, url: URL, defaultBranch: String = "main", checks: CheckState = .none,
                 alerts: Alerts = .unavailable, pullRequests: [PullRequest] = [], checkRuns: [Check] = [],
                 hasAllChecks: Bool = true, lastCommit: String? = nil, lastCommitDate: Date? = nil,
-                failingSince: Date? = nil, isIncomplete: Bool = false, advisories: [Advisory] = [], latestRelease: Release? = nil) {
+                failingSince: Date? = nil, isIncomplete: Bool = false, advisories: [Advisory] = [], latestRelease: Release? = nil, unlistedPullRequests: Int = 0) {
+        self.unlistedPullRequests = unlistedPullRequests
         self.latestRelease = latestRelease
         self.advisories = advisories
         self.checkRuns = checkRuns

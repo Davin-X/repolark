@@ -284,6 +284,31 @@ public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Se
     return (new, remember)
 }
 
+/// How much of GitHub's hourly allowance is left, and when it fills up again.
+public struct RateLimit: Sendable {
+    public var remaining: Int
+    public var reset: Date
+
+    public init(remaining: Int, reset: Date) {
+        self.remaining = remaining
+        self.reset = reset
+    }
+
+    /// Time to leave out everything that can wait.
+    public func isLow(now: Date = Date()) -> Bool { remaining < 1000 && reset > now }
+}
+
+/// Seconds until the next refresh: sooner while something is building, later when the allowance runs low.
+public func refreshDelay(_ repos: [Repo], limit: RateLimit?, now: Date = Date()) -> TimeInterval {
+    // A build that never finishes must not keep us hurrying all day.
+    let building = repos.contains {
+        $0.checks == .running && now.timeIntervalSince($0.lastCommitDate ?? now) < 3600
+    }
+    guard let limit, limit.isLow(now: now) else { return building ? 60 : 300 }
+    // Nearly nothing left: wait until it fills up.
+    return limit.remaining < 200 ? max(300, limit.reset.timeIntervalSince(now) + 5) : 300
+}
+
 /// The overview's breakdown of repositories.
 public enum Health: CaseIterable, Sendable {
     case broken, attention, pullRequests, running, healthy, noChecks, unknown

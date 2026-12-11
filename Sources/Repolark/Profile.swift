@@ -6,7 +6,7 @@ struct ProfilePanel: View {
     let snapshot: Snapshot
 
     var body: some View {
-        let pullRequests = snapshot.repos.reduce(0) { $0 + $1.pullRequests.count }
+        let pullRequests = snapshot.repos.reduce(0) { $0 + $1.pullRequests.count + $1.unlistedPullRequests }
         let alerts = snapshot.repos.reduce(0) { $0 + $1.alerts.count }
         let unread = snapshot.repos.filter { $0.alerts == .unavailable }.count
         VStack(spacing: 8) {

@@ -119,6 +119,14 @@ final class GitHubTests: XCTestCase {
         XCTAssertThrowsError(try GitHub.parseReasons(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
     }
 
+    func testAPreReleaseOnlyRepositoryStillHasARelease() throws {
+        let beta = #""newest":{"nodes":[{"tagName":"v1-beta","url":"https://github.com/me/a","isPrerelease":true}]},"#
+        let json = repo().replacingOccurrences(of: #""pullRequests":{"#, with: beta + #""pullRequests":{"totalCount":25,"#)
+        let found = try GitHub.parseRepos(page(json)).repos[0]
+        XCTAssertEqual(found.latestRelease?.tag, "v1-beta")
+        XCTAssertEqual(found.unlistedPullRequests, 25)
+    }
+
     func testReleases() throws {
         let asset = #"{"nodes":[{"name":"a.zip","downloadCount":3},{"name":"a.dmg","downloadCount":4}]}"#
         let nodes = #"[{"tagName":"v2","url":"https://github.com/me/a/releases/tag/v2","isDraft":true},{"tagName":"v1","url":"https://github.com/me/a/releases/tag/v1","releaseAssets":\#(asset)}]"#

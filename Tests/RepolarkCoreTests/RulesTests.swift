@@ -117,6 +117,21 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(changes(in: [repo(.passing)], downloads: [:], since: broken).map(\.kind), [.fixed])
     }
 
+    func testRefreshSlowsDownNearTheLimit() {
+        let now = Date()
+        let url = URL(string: "https://github.com/me/a")!
+        func building(_ minutesAgo: Double) -> [Repo] {
+            [Repo(id: "me/a", url: url, checks: .running, lastCommitDate: now.addingTimeInterval(-minutesAgo * 60))]
+        }
+        func left(_ n: Int) -> RateLimit { RateLimit(remaining: n, reset: now.addingTimeInterval(1800)) }
+        XCTAssertEqual(refreshDelay(building(5), limit: left(4000), now: now), 60)
+        XCTAssertEqual(refreshDelay(building(90), limit: left(4000), now: now), 300) // stuck
+        XCTAssertEqual(refreshDelay(building(5), limit: left(900), now: now), 300)
+        XCTAssertEqual(refreshDelay(building(5), limit: left(0), now: now), 1805)
+        // An old answer about a limit that has since filled up does not count.
+        XCTAssertEqual(refreshDelay(building(5), limit: left(0), now: now.addingTimeInterval(1801)), 60)
+    }
+
     func testDownloadGrowth() {
         let now = Date()
         func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86400) }
