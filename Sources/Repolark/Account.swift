@@ -7,11 +7,14 @@ import ServiceManagement
 /// Sign-in state and the latest refresh. Lives with the app, because the dropdown closes at any click outside.
 @MainActor @Observable final class Account {
     /// As GitHub sent it, before ignored checks are taken out.
-    private var fetched: Snapshot?
-    var snapshot: Snapshot? { fetched?.ignoring(ignored) }
+    private var fetched: Snapshot? { didSet { update() } }
+    /// Stored, not computed: views read these many times per redraw.
+    private(set) var snapshot: Snapshot?
+    /// What to show and count.
+    private(set) var visible: Snapshot?
     /// Check names you ignore, by "owner/name".
     private(set) var ignored = (UserDefaults.standard.dictionary(forKey: "ignored") as? [String: [String]] ?? [:])
-        .mapValues(Set.init)
+        .mapValues(Set.init) { didSet { update() } }
     private(set) var updated: Date?
     private(set) var problem: String?
     private(set) var code: GitHub.DeviceCode?
@@ -21,10 +24,12 @@ import ServiceManagement
     private(set) var notificationsOff = false
     private(set) var opensAtLogin = SMAppService.mainApp.status == .enabled
     /// "owner/name" of the repositories you do not want to hear about.
-    private(set) var muted = Set(UserDefaults.standard.stringArray(forKey: "muted") ?? [])
+    private(set) var muted = Set(UserDefaults.standard.stringArray(forKey: "muted") ?? []) { didSet { update() } }
 
-    /// What to show and count.
-    var visible: Snapshot? { snapshot?.muting(muted) }
+    private func update() {
+        snapshot = fetched?.ignoring(ignored)
+        visible = snapshot?.muting(muted)
+    }
 
     private var token: GitHub.Token?
     private var tokenUnsaved = false
@@ -36,6 +41,7 @@ import ServiceManagement
         isDemo = demo
         if demo {
             fetched = .demo
+            update() // didSet does not run in init
         } else if let saved = Keychain.load() {
             token = saved
             isSignedIn = true
@@ -129,7 +135,7 @@ import ServiceManagement
             let (fresh, kept) = answer.remembering(since)
             UserDefaults.standard.set(kept, forKey: "failingSince")
             fetched = fresh
-            announce(fresh.ignoring(ignored))
+            announce(snapshot ?? fresh)
             updated = Date()
             problem = tokenUnsaved ? "Could not save to the Keychain. You will have to sign in again next time." : nil
         } catch is GitHub.SignedOut {
@@ -185,7 +191,7 @@ import ServiceManagement
         work = Task {
             while !Task.isCancelled {
                 await refresh()
-                let running = snapshot?.repos.contains { $0.checks == .running } ?? false
+                let running = visible?.repos.contains { $0.checks == .running } ?? false
                 try? await Task.sleep(for: .seconds(running ? 60 : 300))
             }
         }
