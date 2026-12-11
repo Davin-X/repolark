@@ -116,7 +116,8 @@ struct DashboardView: View {
         // No grey band: its edge never lined up with the sidebar's.
         .toolbarBackground(.hidden, for: .windowToolbar)
         .tint(.rlAccent)
-        .frame(minWidth: 940, minHeight: 560)
+        // Sidebar 220 + list 360 + the details header's four buttons; any narrower clips both edges.
+        .frame(minWidth: 1100, minHeight: 560)
     }
 
     private var isAllClear: Bool { account.visible.map { RepolarkCore.Menu($0).isAllClear } ?? false }

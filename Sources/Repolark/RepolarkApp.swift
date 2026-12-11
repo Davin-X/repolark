@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Window("Repolark", id: "dashboard") {
             DashboardView(account: account, dashboard: dashboard)
         }
-        .defaultSize(width: 1080, height: 700)
+        .defaultSize(width: 1100, height: 700)
         .commands {
             // refresh() ignores a second press and a signed-out one by itself.
             CommandGroup(after: .toolbar) {
