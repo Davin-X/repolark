@@ -91,8 +91,8 @@ struct ThemeButton: View {
             appearance = appearance.next
             appearance.apply()
         } label: {
-            Label("Theme: \(appearance.rawValue)", systemImage: appearance.symbol)
+            Label("Theme: \(appearance.rawValue.capitalized)", systemImage: appearance.symbol)
         }
-        .help("Theme: \(appearance.rawValue). Click for \(appearance.next.rawValue).")
+        .help("Theme: \(appearance.rawValue.capitalized). Click for \(appearance.next.rawValue.capitalized).")
     }
 }

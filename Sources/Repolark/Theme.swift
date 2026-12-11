@@ -25,7 +25,7 @@ extension Color {
         $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.055) : .white
     })
     static let rlGood = Color(nsColor: .themed(light: 0x128A5B, dark: 0x34D399))
-    static let rlWarning = Color(nsColor: .themed(light: 0xB27B00, dark: 0xF5C542))
+    static let rlWarning = Color(nsColor: .themed(light: 0x8F6200, dark: 0xF5C542))
 }
 
 extension View {

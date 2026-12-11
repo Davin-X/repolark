@@ -56,14 +56,14 @@ struct DashboardView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
                     SettingsLink { Label("Settings", systemImage: "gearshape") }
                         .help("Settings")
                     ThemeButton()
                     Spacer()
                     if let updated = account.updated {
                         Text("Refreshed \(updated.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption2).foregroundStyle(.secondary).imageScale(.small)
+                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 .labelStyle(.iconOnly)
@@ -76,7 +76,8 @@ struct DashboardView: View {
             }
             // On the sidebar, so it sits beside the collapse button.
             .toolbar { ToolbarItem { RefreshButton(account: account) } }
-            .navigationSplitViewColumnWidth(200)
+            // Room for both buttons and "Refreshed 12:00 PM" on one line.
+            .navigationSplitViewColumnWidth(210)
         } content: {
             list(entries, filter, selected: selected?.id)
             // Same colour as the details, so only the sidebar stands apart.
@@ -177,7 +178,7 @@ struct DashboardView: View {
     }
 
     @ViewBuilder private func list(_ entries: [Entry], _ filter: RepoFilter, selected: String?) -> some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             if let problem = account.problem {
                 let age = account.updated.map { " · data from \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
                 Label(problem + age, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
@@ -554,9 +555,10 @@ struct DashboardView: View {
         case .low: ("Low", .gray)
         case nil: ("Unknown", .gray)
         }
-        return Text(look.0).font(.caption.weight(.semibold)).foregroundStyle(look.1)
+        // Primary text: orange and grey on their own tint are too faint to read in light mode.
+        return Text(look.0).font(.caption.weight(.semibold))
             .frame(width: 70).padding(.vertical, 3)
-            .background(look.1.opacity(0.16), in: Capsule())
+            .background(look.1.opacity(0.24), in: Capsule())
     }
 
     /// Everything that is not a failure: passing, running and ignored checks.
@@ -564,7 +566,7 @@ struct DashboardView: View {
         // Ignored first, so Stop Ignoring is easy to find.
         let others = repo.checkRuns.filter { $0.state != .failing || $0.isIgnored }
             .sorted { $0.isIgnored && !$1.isIgnored }
-        return DisclosureGroup(others.count == 1 ? "1 other check" : "\(others.count) other checks") {
+        return DisclosureGroup {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(others.enumerated()), id: \.offset) { _, check in
                     HStack {
@@ -581,6 +583,10 @@ struct DashboardView: View {
                 }
             }
             .padding(.top, 8)
+        } label: {
+            // Same heading as the other cards.
+            Label(others.count == 1 ? "1 other check" : "\(others.count) other checks", systemImage: "checklist")
+                .font(.headline).labelStyle(.titleAndIcon).foregroundStyle(.primary)
         }
         .padding(16)
         .card()
