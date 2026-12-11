@@ -56,27 +56,18 @@ struct DashboardView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 12) {
-                    SettingsLink { Label("Settings", systemImage: "gearshape") }
-                        .help("Settings")
-                    ThemeButton()
-                    Spacer()
-                    if let updated = account.updated {
-                        Text("Refreshed \(updated.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
-                    }
+                // Settings and the theme live in the app menu (⌘,), as in other Mac apps.
+                if let updated = account.updated {
+                    Text("Refreshed \(updated.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .imageScale(.large)
-                .tint(.secondary)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
             }
             // On the sidebar, so it sits beside the collapse button.
             .toolbar { ToolbarItem { RefreshButton(account: account) } }
-            // Room for both buttons and "Refreshed 12:00 PM" on one line.
+            // Room for the three profile stats side by side.
             .navigationSplitViewColumnWidth(220)
         } content: {
             list(entries, filter, selected: selected?.id)
@@ -101,11 +92,6 @@ struct DashboardView: View {
                     .tint(.primary)
                     .fixedSize()
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
-                                prompt: filter == .inbox ? "Search inbox" : "Search repositories")
-                        .frame(width: 170)
-                }
             }
             .navigationSplitViewColumnWidth(min: 360, ideal: 380, max: 460)
         } detail: {
@@ -122,6 +108,15 @@ struct DashboardView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
+            // At the window's right edge, as in Mail; the bar between stays free for double-click.
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { Spacer() }
+                ToolbarItem(placement: .primaryAction) {
+                    SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
+                                prompt: filter == .inbox ? "Search inbox" : "Search repositories")
+                        .frame(width: 170)
+                }
+            }
         }
         .tint(.rlAccent)
         // Sidebar 220 + list 360 + the details header's four buttons; any narrower clips both edges.
