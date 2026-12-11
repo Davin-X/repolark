@@ -153,8 +153,9 @@ struct MenuView: View {
             card(row.look, Text(verbatim: row.title), row.note)
         }
         .buttonStyle(.plain)
-        .help("\(row.note)\nRight-click to mute")
+        .help("\(row.note)\nRight-click to snooze or mute")
         .contextMenu {
+            SnoozeMenu(account: account, row: row)
             Button("Mute \(row.repo)") { account.setMuted(row.repo, true) }
         }
     }
@@ -193,8 +194,8 @@ extension Row.Kind {
         switch self {
         case .broken: ("xmark.octagon.fill", .red, "Broken")
         case .warning: ("exclamationmark.triangle.fill", .rlWarning, "Warning")
-        case .review: ("arrow.up.right.circle.fill", .blue, "Review")
-        case .pullRequest: ("arrow.triangle.pull", .blue, "Pull request")
+        case .review: ("arrow.up.right.circle.fill", .secondary, "Review")
+        case .pullRequest: ("arrow.triangle.pull", .secondary, "Pull request")
         }
     }
 }
@@ -204,5 +205,19 @@ extension Row {
         var look = kind.look
         if isSecurity { (look.symbol, look.label) = ("exclamationmark.shield.fill", "Security alerts") }
         return look
+    }
+}
+
+struct SnoozeMenu: View {
+    let account: Account
+    let row: Row
+
+    var body: some View {
+        // RepolarkCore has a Menu too.
+        SwiftUI.Menu("Snooze") {
+            Button("For a Day") { account.snooze(row, days: 1) }
+            Button("For a Week") { account.snooze(row, days: 7) }
+        }
+        .fixedSize()
     }
 }

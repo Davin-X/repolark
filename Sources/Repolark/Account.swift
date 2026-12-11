@@ -36,9 +36,26 @@ import ServiceManagement
     /// "owner/name" of the repositories you do not want to hear about.
     private(set) var muted = Set(UserDefaults.standard.stringArray(forKey: "muted") ?? []) { didSet { update() } }
 
+    /// Inbox items you put away for a while.
+    private var snoozed: [String: Snooze] = Account.stored("snoozed") ?? [:] { didSet { update() } }
+
     private func update() {
         snapshot = fetched?.ignoring(ignored)
-        visible = snapshot?.muting(muted)
+        var shown = snapshot?.muting(muted)
+        shown?.snoozed = snoozed
+        visible = shown
+    }
+
+    func snooze(_ row: Row, days: Int) {
+        var kept = snoozed.filter { $0.value.until > Date() }
+        kept[row.key] = row.snoozed(until: Date().addingTimeInterval(Double(days) * 86400))
+        snoozed = kept
+        store(snoozed, "snoozed")
+    }
+
+    func wakeSnoozed() {
+        snoozed = [:]
+        store(snoozed, "snoozed")
     }
 
     private var token: GitHub.Token?
@@ -147,6 +164,8 @@ import ServiceManagement
         UserDefaults.standard.removeObject(forKey: "failingSince")
         UserDefaults.standard.removeObject(forKey: "looked")
         UserDefaults.standard.removeObject(forKey: "appDownloads")
+        UserDefaults.standard.removeObject(forKey: "snoozed")
+        snoozed = [:]
         looked = [:]
         downloadLog = [:]
         downloadsChecked = .distantPast
@@ -179,6 +198,10 @@ import ServiceManagement
             let (fresh, kept) = answer.remembering(since)
             UserDefaults.standard.set(kept, forKey: "failingSince")
             fetched = fresh
+            if let visible {
+                snoozed = RepolarkCore.Menu(visible).heldSnoozes
+                store(snoozed, "snoozed")
+            }
             announce(snapshot ?? fresh)
             startMarks()
             updated = Date()

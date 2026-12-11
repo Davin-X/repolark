@@ -19,6 +19,17 @@ extension Repo {
     }
 }
 
+/// An inbox item put away until a date, or until what is wrong with it changes.
+public struct Snooze: Codable, Sendable, Equatable {
+    public var until: Date
+    public var state: String
+
+    public init(until: Date, state: String) {
+        self.until = until
+        self.state = state
+    }
+}
+
 public struct Row: Sendable, Identifiable {
     public enum Kind: Sendable { case broken, warning, review, pullRequest }
 
@@ -29,6 +40,13 @@ public struct Row: Sendable, Identifiable {
     public let repo: String
     /// There for its security alerts, not for a failing check.
     public var isSecurity = false
+    /// What is wrong, without how long it has been, so it only differs when something changes.
+    public var state = ""
+
+    /// The same item after a new run or commit, unlike `id`.
+    public var key: String { "\(repo) \(title)" }
+
+    public func snoozed(until: Date) -> Snooze { Snooze(until: until, state: state.isEmpty ? note : state) }
 
     public var id: String { url.absoluteString + title }
 }
@@ -47,6 +65,9 @@ public struct Menu: Sendable {
     public private(set) var unknownAlerts = 0
     public private(set) var incomplete = 0
     public private(set) var badge = 0
+    public private(set) var snoozedCount = 0
+    /// The snoozes still worth keeping. One that woke or whose item went away must not hide it again later.
+    public private(set) var heldSnoozes: [String: Snooze] = [:]
     /// False when anything needs you, or part of the answer is missing.
     public private(set) var isAllClear = false
     /// One line for the top of the menu.
@@ -77,7 +98,8 @@ public struct Menu: Sendable {
                     ? failedRun ?? repo.url.appending(path: "actions")
                     : repo.url.appending(path: "security/dependabot")
                 let row = Row(kind: repo.state == .broken ? .broken : .warning, title: repo.name,
-                              note: why.joined(separator: " · "), url: url, repo: repo.id, isSecurity: repo.checks != .failing)
+                              note: why.joined(separator: " · "), url: url, repo: repo.id, isSecurity: repo.checks != .failing,
+                              state: "\(repo.checks == .failing) \(repo.failedChecks.map(\.name).sorted()) \(repo.alerts.count)")
                 if repo.state == .broken { red.append(row) } else { worthALook.append(row) }
             }
             if repo.checks == .running { running.append(repo.name) }
@@ -108,7 +130,20 @@ public struct Menu: Sendable {
             }
         }
         let asked = reviews.map { Row(kind: .review, title: $0.label, note: "review requested", url: $0.url, repo: $0.repo) }
-        needsYou = red + asked + pulls
+        func isAwake(_ row: Row) -> Bool {
+            guard let snooze = snapshot.snoozed[row.key] else { return true }
+            return snooze.until <= now || snooze != row.snoozed(until: snooze.until)
+        }
+        let everything = red + asked + pulls + stuckUpdates + worthALook
+        let asleep = everything.filter { !isAwake($0) }
+        snoozedCount = asleep.count
+        // A repository whose checks are running again has not been fixed or changed yet.
+        let undecided = snapshot.repos.filter { $0.checks == .running }.map { "\($0.id) \($0.name)" }
+        let held = Set(asleep.map(\.key) + undecided)
+        heldSnoozes = snapshot.snoozed.filter { held.contains($0.key) && $0.value.until > now }
+        needsYou = (red + asked + pulls).filter(isAwake)
+        stuckUpdates = stuckUpdates.filter(isAwake)
+        worthALook = worthALook.filter(isAwake)
         // GitHub may count more review requests than it sent.
         badge = needsYou.count + max(0, (snapshot.inbox?.reviewRequestCount ?? 0) - reviews.count)
         isAllClear = badge == 0 && stuckUpdates.isEmpty && worthALook.isEmpty

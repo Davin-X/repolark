@@ -255,6 +255,8 @@ public struct Inbox: Sendable {
 
 /// Everything one refresh returned.
 public struct Snapshot: Sendable {
+    /// Inbox items put away for a while, by `Row.key`.
+    public var snoozed: [String: Snooze] = [:]
     public var account: String
     public var repos: [Repo]
     /// nil when it could not be fetched.

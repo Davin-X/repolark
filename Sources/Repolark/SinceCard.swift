@@ -49,8 +49,8 @@ private extension Change.Kind {
         case .newAlerts: ("exclamationmark.shield.fill", .rlWarning)
         case .fixed: ("checkmark.circle.fill", .rlGood)
         case .fewerAlerts: ("checkmark.shield.fill", .rlGood)
-        case .release: ("tag.fill", .teal)
-        case .downloads: ("arrow.down.circle.fill", .blue)
+        case .release: ("tag.fill", .secondary)
+        case .downloads: ("arrow.down.circle.fill", .secondary)
         }
     }
 }

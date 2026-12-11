@@ -21,6 +21,8 @@ private struct Entry: Identifiable {
     let symbol: String
     let color: Color
     let label: String
+    /// Set for inbox items, which can be snoozed.
+    var row: Row?
 }
 
 struct DashboardView: View {
@@ -67,6 +69,8 @@ struct DashboardView: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .imageScale(.large)
+                .tint(.secondary)
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             }
@@ -137,7 +141,7 @@ struct DashboardView: View {
                 .map { row in
                     let look = row.look
                     return Entry(id: row.id, repo: row.repo, url: row.url, title: row.title, note: row.note,
-                                 symbol: look.symbol, color: look.color, label: look.label)
+                                 symbol: look.symbol, color: look.color, label: look.label, row: row)
                 }
         }
         var repos = snapshot.repos(filter, muted: account.muted, matching: dashboard.search)
@@ -179,7 +183,7 @@ struct DashboardView: View {
                 Label(problem + age, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
             if filter == .releases, let week = weekOfDownloads {
-                Text(week).font(.callout.weight(.semibold)).foregroundStyle(Color.rlGood).padding(8)
+                Text(week).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(8)
             }
             if account.snapshot == nil {
                 message(account.isSignedIn ? "Reading GitHub…" : "Sign in to see your repositories.")
@@ -214,11 +218,17 @@ struct DashboardView: View {
                 .contextMenu(forSelectionType: String.self) { ids in
                     if let entry = entries.first(where: { ids.contains($0.id) }) {
                         Button("Open on GitHub") { openURL(entry.url) }
+                        if let row = entry.row { SnoozeMenu(account: account, row: row) }
                         muteButton(entry.repo)
                     }
                 } primaryAction: { ids in
                     if let entry = entries.first(where: { ids.contains($0.id) }) { openURL(entry.url) }
                 }
+            }
+            let snoozed = account.visible.map { RepolarkCore.Menu($0).snoozedCount } ?? 0
+            if filter == .inbox && snoozed > 0 {
+                Button("\(snoozed) snoozed · Show again") { account.wakeSnoozed() }
+                    .buttonStyle(.link).font(.callout).padding(8)
             }
         }
     }
@@ -364,6 +374,10 @@ struct DashboardView: View {
             } else {
                 Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
             }
+            if let row = entry.row {
+                SnoozeMenu(account: account, row: row)
+                    .menuStyle(.button).buttonStyle(AccentButtonStyle(isQuiet: true)).menuIndicator(.hidden)
+            }
             muteButton(entry.repo).buttonStyle(AccentButtonStyle(isQuiet: true))
         }
         .fixedSize()
@@ -387,7 +401,7 @@ struct DashboardView: View {
     @ViewBuilder private func pullRequests(_ repo: Repo) -> some View {
         let shown = dashboard.filter == .dependencyUpdates ? repo.pullRequests.filter(\.isDependencyUpdate) : repo.pullRequests
         if !shown.isEmpty {
-            section("Pull requests", "arrow.triangle.pull", .blue) {
+            section("Pull requests", "arrow.triangle.pull", .secondary) {
                 ForEach(shown, id: \.url) { pr in
                     let state = look(Check(name: "", state: pr.checks))
                     Link(destination: pr.url) {
@@ -441,7 +455,7 @@ struct DashboardView: View {
         let log = account.downloadLog[repo.id] ?? []
         let today = log.gained(days: 1)
         let week = log.gained(days: 7)
-        return section("Releases", "tag.fill", .teal) {
+        return section("Releases", "tag.fill", .secondary) {
             if let history {
                 Text(history.total > history.recent.count
                      ? "\(history.downloads) downloads in the newest \(history.recent.count) of \(history.total) releases"
@@ -451,7 +465,7 @@ struct DashboardView: View {
                     // Two numbers only once we have watched for longer than a day.
                     let longer = week.since < today.since ? " · +\(week.total) since \(day(week.since))" : ""
                     Label("+\(today.total) since \(day(today.since))\(longer)", systemImage: "chart.line.uptrend.xyaxis")
-                        .fontWeight(.semibold).foregroundStyle(today.total + week.total > 0 ? Color.rlGood : Color.secondary)
+                        .fontWeight(.semibold)
                 } else {
                     Text("New downloads will show up here.").font(.caption).foregroundStyle(.secondary)
                 }
@@ -472,7 +486,7 @@ struct DashboardView: View {
             HStack(spacing: 8) {
                 Link(release.tag, destination: release.url).fontWeight(.semibold)
                 if isLatest || release.isPrerelease {
-                    let color = isLatest ? Color.rlGood : Color.rlWarning
+                    let color = Color.secondary
                     Text(isLatest ? "Latest" : "Pre-release").font(.caption.weight(.semibold)).foregroundStyle(color)
                         .padding(.horizontal, 7).padding(.vertical, 2).background(color.opacity(0.16), in: Capsule())
                 }
@@ -481,7 +495,7 @@ struct DashboardView: View {
                 }
                 Spacer()
                 if new > 0 {
-                    Text("+\(new) this week").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.rlGood)
+                    Text("+\(new) this week").font(.caption.weight(.semibold)).monospacedDigit()
                 }
                 Label("\(release.downloads)", systemImage: "arrow.down.circle")
                     .monospacedDigit().accessibilityLabel("\(release.downloads) downloads")
@@ -512,8 +526,15 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: package.count > 1 ? "\(package.name) · \(package.count) alerts" : package.name)
                             .fontWeight(.semibold)
-                        Text(verbatim: package.fixNote)
-                            .font(.callout).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
+                        // The checkmark says at a glance which ones you can fix now.
+                        Label {
+                            Text(verbatim: package.fixNote).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.primary)
+                        } icon: {
+                            Image(systemName: package.fixedIn == nil ? "minus.circle" : "checkmark.circle.fill")
+                                .foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
+                                .accessibilityHidden(true)
+                        }
+                        .font(.callout)
                         Text(verbatim: package.summary).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -613,7 +634,7 @@ struct DashboardView: View {
         return switch check.state {
         case .failing: ("xmark.octagon.fill", .red, "Failing")
         case .passing: ("checkmark.circle.fill", .rlGood, "Passing")
-        case .running: ("clock.fill", .purple, "Running")
+        case .running: ("clock.fill", .secondary, "Running")
         case .none: ("minus.circle", .secondary, "No result")
         }
     }
@@ -648,8 +669,8 @@ struct DashboardView: View {
         switch state {
         case .broken: ("xmark.octagon.fill", .red, "Broken")
         case .check: ("exclamationmark.triangle.fill", .rlWarning, "Worth a look")
-        case .pullRequestsOpen: ("arrow.triangle.pull", .blue, "Pull requests open")
-        case .running: ("clock.fill", .purple, "Running")
+        case .pullRequestsOpen: ("arrow.triangle.pull", .secondary, "Pull requests open")
+        case .running: ("clock.fill", .secondary, "Running")
         case .incomplete: ("questionmark.circle", .rlWarning, "Could not read everything")
         case .healthy: ("checkmark.circle.fill", .rlGood, "Healthy")
         case .alertsUnknown: ("questionmark.circle", .secondary, "Passing, alerts unknown")
