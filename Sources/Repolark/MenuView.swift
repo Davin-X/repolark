@@ -91,6 +91,8 @@ struct MenuView: View {
     private func iconButton(_ label: String, _ symbol: String, key: KeyEquivalent, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).frame(width: 22, height: 22).contentShape(.rect) }
             .buttonStyle(.borderless)
+            .tint(.secondary)
+            .foregroundStyle(.secondary)
             .keyboardShortcut(key)
             .help(label)
             .accessibilityLabel(label)
