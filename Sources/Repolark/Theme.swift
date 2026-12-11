@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-// The look shared by the menu, the dashboard and Settings. Colours come from the app icon.
+// The look shared by the menu, the dashboard and Settings. Blue is for what you can click or have selected.
+// Red, yellow and green only ever mean status. Everything else is grey. The coral stays in the app icon.
 
 private extension NSColor {
     static func hex(_ value: Int) -> NSColor {
@@ -15,17 +16,15 @@ private extension NSColor {
 }
 
 extension Color {
-    /// The bird's coral.
-    static let rlAccent = Color(nsColor: .themed(light: 0xC2461F, dark: 0xFF8552))
+    static let rlAccent = Color(nsColor: .themed(light: 0x0066CC, dark: 0x4DA3FF))
     /// Text on an accent fill.
-    static let rlOnAccent = Color(nsColor: .themed(light: 0xFFFFFF, dark: 0x2A0E04))
+    static let rlOnAccent = Color(nsColor: .themed(light: 0xFFFFFF, dark: 0x04162E))
     static let rlBackground = Color(nsColor: .windowBackgroundColor)
     /// A step lighter than the window, so cards sit on it rather than sink into it.
     static let rlSurface = Color(nsColor: NSColor(name: nil) {
         $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.055) : .white
     })
     static let rlGood = Color(nsColor: .themed(light: 0x128A5B, dark: 0x34D399))
-    /// Yellow, not orange, so a warning is never mistaken for the accent.
     static let rlWarning = Color(nsColor: .themed(light: 0xB27B00, dark: 0xF5C542))
 }
 
@@ -54,7 +53,7 @@ struct IconTile: View {
     }
 }
 
-/// The system's prominent style draws white text, which is hard to read on the light coral of dark mode.
+/// The system's prominent style draws white text, which is hard to read on the light blue of dark mode.
 struct AccentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     /// Grey, for the button beside the main one: same size and corners.

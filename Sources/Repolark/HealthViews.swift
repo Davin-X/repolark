@@ -6,11 +6,11 @@ extension Health {
         switch self {
         case .broken: (.red, "Broken")
         case .attention: (.rlWarning, "Worth a look")
-        case .pullRequests: (.blue, "Open pull requests")
+        case .pullRequests: (.rlAccent, "Open pull requests")
         case .healthy: (.rlGood, "Healthy")
-        case .running: (.purple, "Running")
+        case .running: (.rlAccent.opacity(0.5), "Running")
         case .noChecks: (.gray, "No CI")
-        case .unknown: (.brown, "Unknown")
+        case .unknown: (.gray.opacity(0.5), "Unknown")
         }
     }
 }

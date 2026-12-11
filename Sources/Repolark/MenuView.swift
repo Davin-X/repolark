@@ -194,8 +194,8 @@ extension Row.Kind {
         switch self {
         case .broken: ("xmark.octagon.fill", .red, "Broken")
         case .warning: ("exclamationmark.triangle.fill", .rlWarning, "Warning")
-        case .review: ("arrow.up.right.circle.fill", .blue, "Review")
-        case .pullRequest: ("arrow.triangle.pull", .blue, "Pull request")
+        case .review: ("arrow.up.right.circle.fill", .secondary, "Review")
+        case .pullRequest: ("arrow.triangle.pull", .secondary, "Pull request")
         }
     }
 }
