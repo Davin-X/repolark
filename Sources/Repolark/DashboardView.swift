@@ -123,8 +123,6 @@ struct DashboardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
         }
-        // No grey band: its edge never lined up with the sidebar's.
-        .toolbarBackground(.hidden, for: .windowToolbar)
         .tint(.rlAccent)
         // Sidebar 220 + list 360 + the details header's four buttons; any narrower clips both edges.
         .frame(minWidth: 1100, minHeight: 560)
