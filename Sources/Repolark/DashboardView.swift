@@ -60,6 +60,14 @@ struct DashboardView: View {
         } detail: {
             VStack(spacing: 0) {
                 if let visible = account.visible { overview(RepolarkCore.Menu(visible), visible) }
+                if !account.changes.isEmpty {
+                    SinceCard(changes: account.changes) { change in
+                        dashboard.filter = .all
+                        dashboard.search = ""
+                        dashboard.selection = change.repo
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+                }
                 HStack(spacing: 0) {
                     list(entries, filter, selected: selected?.id).frame(width: 340)
                     Divider()
@@ -153,6 +161,7 @@ struct DashboardView: View {
             var note = state.label
             if filter == .releases, let latest = repo.latestRelease {
                 note = latest.tag + (latest.date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")
+                if let week = account.downloadLog[repo.id]?.gained(days: 7), week.total > 0 { note += " · +\(week.total)" }
             }
             return Entry(id: repo.id, repo: repo.id, url: repo.url, title: repo.name, note: note + muted,
                          symbol: state.symbol, color: state.color, label: state.label)
@@ -168,6 +177,9 @@ struct DashboardView: View {
         VStack(spacing: 0) {
             if let problem = account.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
+            }
+            if filter == .releases, let week = weekOfDownloads {
+                Text(week).font(.callout.weight(.semibold)).foregroundStyle(Color.rlGood).padding(8)
             }
             if account.snapshot == nil {
                 message(account.isSignedIn ? "Reading GitHub…" : "Sign in to see your repositories.")
@@ -199,6 +211,19 @@ struct DashboardView: View {
                 }
             }
         }
+    }
+
+    /// All repositories together.
+    private var weekOfDownloads: String? {
+        let gains = (account.visible?.repos ?? []).compactMap { account.downloadLog[$0.id]?.gained(days: 7) }
+        guard let since = gains.map(\.since).min() else { return nil }
+        return "+\(gains.reduce(0) { $0 + $1.total }) downloads since \(day(since))"
+    }
+
+    private func day(_ date: Date) -> String {
+        if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
+        if Calendar.current.isDateInYesterday(date) { return "yesterday" }
+        return date.formatted(.dateTime.day().month(.abbreviated))
     }
 
     private func message(_ text: String) -> some View {
@@ -325,15 +350,26 @@ struct DashboardView: View {
 
     private func releases(_ repo: Repo) -> some View {
         let history = account.releases[repo.id]
+        let log = account.downloadLog[repo.id] ?? []
+        let today = log.gained(days: 1)
+        let week = log.gained(days: 7)
         return section("Releases", "tag.fill", .teal) {
             if let history {
                 Text(history.total > history.recent.count
                      ? "\(history.downloads) downloads in the newest \(history.recent.count) of \(history.total) releases"
                      : "\(history.downloads) downloads in \(history.total) \(history.total == 1 ? "release" : "releases")")
                     .foregroundStyle(.secondary)
+                if let today, let week {
+                    // Two numbers only once we have watched for longer than a day.
+                    let longer = week.since < today.since ? " · +\(week.total) since \(day(week.since))" : ""
+                    Label("+\(today.total) since \(day(today.since))\(longer)", systemImage: "chart.line.uptrend.xyaxis")
+                        .fontWeight(.semibold).foregroundStyle(today.total + week.total > 0 ? Color.rlGood : Color.secondary)
+                } else {
+                    Text("New downloads will show up here.").font(.caption).foregroundStyle(.secondary)
+                }
                 ForEach(Array(history.recent.enumerated()), id: \.element.url) { _, release in
                     Divider()
-                    releaseRow(release, isLatest: release.url == repo.latestRelease?.url)
+                    releaseRow(release, isLatest: release.url == repo.latestRelease?.url, new: week?.byTag[release.tag] ?? 0)
                 }
             } else if let latest = repo.latestRelease {
                 // Shown until the history arrives, or if it cannot be read.
@@ -343,7 +379,7 @@ struct DashboardView: View {
         }
     }
 
-    private func releaseRow(_ release: Release, isLatest: Bool) -> some View {
+    private func releaseRow(_ release: Release, isLatest: Bool, new: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Link(release.tag, destination: release.url).fontWeight(.semibold)
@@ -356,6 +392,10 @@ struct DashboardView: View {
                     Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if new > 0 {
+                    Text("+\(new)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.rlGood)
+                        .accessibilityLabel("\(new) new this week")
+                }
                 Label("\(release.downloads)", systemImage: "arrow.down.circle")
                     .monospacedDigit().accessibilityLabel("\(release.downloads) downloads")
             }

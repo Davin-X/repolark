@@ -102,6 +102,35 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(quiet.inbox?.reviewRequestCount, 30)
     }
 
+    func testChangesSinceYouLastLooked() {
+        let url = URL(string: "https://github.com/me/a")!
+        func repo(_ checks: CheckState) -> Repo { Repo(id: "me/a", url: url, checks: checks, alerts: .zero) }
+        // The first look only remembers.
+        let first = filling([:], from: [repo(.passing)], downloads: [:])
+        XCTAssertEqual(changes(in: [repo(.passing)], downloads: [:], since: [:]), [])
+        XCTAssertEqual(changes(in: [repo(.failing)], downloads: [:], since: first).map(\.kind), [.broke])
+        // A new refresh must not hide what you have not seen.
+        XCTAssertEqual(filling(first, from: [repo(.failing)], downloads: [:])["me/a"]?.failing, false)
+        // A rebuild of a broken branch is neither fixed nor newly broken.
+        let broken = marks(of: [repo(.failing)], downloads: [:], after: first)
+        XCTAssertEqual(changes(in: [repo(.running)], downloads: [:], since: broken), [])
+        XCTAssertEqual(changes(in: [repo(.passing)], downloads: [:], since: broken).map(\.kind), [.fixed])
+    }
+
+    func testDownloadGrowth() {
+        let now = Date()
+        func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86400) }
+        let one = [DownloadSample]().recording(["v1": 5], now: ago(20))
+        XCTAssertNil(one.gained(days: 7, now: now))
+        XCTAssertEqual(one.recording(["v1": 5], now: ago(19.5)), one)
+        XCTAssertEqual(one.recording(["v1": 5], now: ago(18)).gained(days: 1, now: ago(18))?.total, 0)
+        let log = one.recording(["v1": 8], now: ago(10)).recording(["v1": 10], now: ago(3))
+            .recording(["v1": 11, "v2": 4], now: now)
+        XCTAssertEqual(log.count, 3) // the one from 20 days ago is gone
+        XCTAssertEqual(log.gained(days: 7, now: now)?.byTag, ["v1": 3, "v2": 4])
+        XCTAssertEqual(log.gained(days: 1, now: now)?.total, 5)
+    }
+
     func testOnlyNewBreakageIsNews() {
         let broken = repo(.failing, alerts: .open(count: 1, worst: .high))
         let first = news(in: [broken], since: nil)

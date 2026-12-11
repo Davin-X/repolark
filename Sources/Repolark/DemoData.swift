@@ -19,6 +19,20 @@ extension Snapshot {
         ])]
     }
 
+    static var demoDownloadLog: [String: [DownloadSample]] {
+        func sample(_ daysAgo: Double, _ new: Int, _ old: Int) -> DownloadSample {
+            DownloadSample(date: Date().addingTimeInterval(-daysAgo * 86400), counts: ["v1.1.0": new, "v1.0.0": old])
+        }
+        return ["octocat/docs-site": [sample(7.5, 0, 290), sample(1.5, 36, 308), sample(0, 48, 310)]]
+    }
+
+    /// As if you last looked before these changed.
+    static var demoLooked: [String: Mark] {
+        ["octocat/api-server": Mark(failing: false),
+         "octocat/infra": Mark(failing: true),
+         "octocat/docs-site": Mark(release: "v1.0.0", downloads: 346)]
+    }
+
     static var demo: Snapshot {
         func url(_ path: String) -> URL { URL(string: "https://github.com/octocat/\(path)")! }
         return Snapshot(account: "octocat", repos: [

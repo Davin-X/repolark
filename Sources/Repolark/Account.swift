@@ -18,6 +18,12 @@ import ServiceManagement
     private(set) var updated: Date?
     /// By "owner/name".
     private(set) var releases: [String: ReleaseHistory] = [:]
+    /// Download counts over time, by "owner/name".
+    private(set) var downloadLog: [String: [DownloadSample]] = Account.stored("downloads") ?? [:]
+    /// How things were when you last looked, by "owner/name".
+    private var looked: [String: Mark] = Account.stored("looked") ?? [:]
+    private var downloadsChecked = Date.distantPast
+    private var lookingSince: Date?
     /// By check id. A finished run never changes, so each is asked once.
     private(set) var reasons: [String: FailureReason] = [:]
     private(set) var problem: String?
@@ -47,11 +53,28 @@ import ServiceManagement
             fetched = .demo
             reasons = Snapshot.demoReasons
             releases = Snapshot.demoReleases
+            downloadLog = Snapshot.demoDownloadLog
+            looked = Snapshot.demoLooked
             update() // didSet does not run in init
         } else if let saved = Keychain.load() {
             token = saved
             isSignedIn = true
             keepFresh()
+        }
+        Task {
+            for await _ in NotificationCenter.default.notifications(named: NSWindow.didBecomeKeyNotification).map({ _ in }) {
+                lookingSince = lookingSince ?? Date()
+            }
+        }
+        Task {
+            // A window of ours stopped being the key one. If no other took over, you have left.
+            for await _ in NotificationCenter.default.notifications(named: NSWindow.didResignKeyNotification).map({ _ in }) {
+                try? await Task.sleep(for: .seconds(0.5))
+                guard NSApp.keyWindow == nil, let since = lookingSince else { continue }
+                lookingSince = nil
+                // A window that only flashed by was not looked at.
+                if since.timeIntervalSinceNow < -3 { markSeen() }
+            }
         }
         Task {
             for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
@@ -114,6 +137,11 @@ import ServiceManagement
         // The next account starts fresh, without a burst of notifications.
         UserDefaults.standard.removeObject(forKey: "seen")
         UserDefaults.standard.removeObject(forKey: "failingSince")
+        UserDefaults.standard.removeObject(forKey: "looked")
+        UserDefaults.standard.removeObject(forKey: "downloads")
+        looked = [:]
+        downloadLog = [:]
+        downloadsChecked = .distantPast
         tokenUnsaved = false
         token = nil
         fetched = nil
@@ -144,6 +172,7 @@ import ServiceManagement
             UserDefaults.standard.set(kept, forKey: "failingSince")
             fetched = fresh
             announce(snapshot ?? fresh)
+            startMarks()
             updated = Date()
             problem = tokenUnsaved ? "Could not save to the Keychain. You will have to sign in again next time." : nil
         } catch is GitHub.SignedOut {
@@ -172,6 +201,46 @@ import ServiceManagement
         let started = session
         guard let found = try? await GitHub.releases(repo.id, token: token), started == session else { return }
         releases[repo.id] = found
+        let counts = Dictionary(found.recent.map { ($0.tag, $0.downloads) }) { $1 }
+        downloadLog[repo.id] = (downloadLog[repo.id] ?? []).recording(counts)
+        store(downloadLog, "downloads")
+        startMarks()
+    }
+
+    var changes: [Change] {
+        guard let visible else { return [] }
+        return RepolarkCore.changes(in: visible.repos, downloads: downloadTotals, since: looked)
+    }
+
+    private var downloadTotals: [String: Int] { downloadLog.compactMapValues { $0.last?.total } }
+
+    private func startMarks() {
+        guard let snapshot else { return }
+        looked = filling(looked, from: snapshot.repos, downloads: downloadTotals)
+        store(looked, "looked")
+    }
+
+    private func markSeen() {
+        // The demo keeps its changes, so the screen can be looked at.
+        guard !isDemo, let snapshot else { return }
+        looked = marks(of: snapshot.repos, downloads: downloadTotals, after: looked)
+        store(looked, "looked")
+    }
+
+    /// Counts are only known by asking, so ask now and then even if you open nothing.
+    private func trackDownloads() async {
+        guard let repos = visible?.repos, downloadsChecked.timeIntervalSinceNow < -3600 else { return }
+        downloadsChecked = Date()
+        // shortcut: one request per repository with releases, hourly; batch them if someone has hundreds.
+        for repo in repos { await loadReleases(repo) }
+    }
+
+    private static func stored<Value: Decodable>(_ key: String) -> Value? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    private func store(_ value: some Encodable, _ key: String) {
+        if !isDemo { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
     }
 
     func setOpensAtLogin(_ on: Bool) {
@@ -217,6 +286,7 @@ import ServiceManagement
         work = Task {
             while !Task.isCancelled {
                 await refresh()
+                await trackDownloads()
                 let running = visible?.repos.contains { $0.checks == .running } ?? false
                 try? await Task.sleep(for: .seconds(running ? 60 : 300))
             }

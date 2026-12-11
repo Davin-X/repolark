@@ -5,6 +5,7 @@ struct MenuView: View {
     let account: Account
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -16,7 +17,7 @@ struct MenuView: View {
             if let snapshot = account.visible {
                 let menu = RepolarkCore.Menu(snapshot)
                 // A long list scrolls instead of running off the screen.
-                if menu.inbox.count > 6 {
+                if menu.inbox.count + min(account.changes.count, 4) > 6 {
                     ScrollView { VStack(alignment: .leading, spacing: 12) { content(snapshot, menu) } }
                         .frame(height: 440)
                 } else {
@@ -98,6 +99,11 @@ struct MenuView: View {
     @ViewBuilder private func content(_ snapshot: Snapshot, _ menu: RepolarkCore.Menu) -> some View {
         if !snapshot.health.isEmpty {
             HealthBar(parts: snapshot.health).padding(10).card()
+        }
+        if !account.changes.isEmpty {
+            SinceCard(changes: account.changes) { change in
+                if let repo = snapshot.repos.first(where: { $0.id == change.repo }) { openURL(repo.url) }
+            }
         }
         // Old data must not claim all is well.
         if menu.isAllClear && account.problem == nil {
