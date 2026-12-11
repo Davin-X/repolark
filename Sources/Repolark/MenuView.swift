@@ -78,7 +78,10 @@ struct MenuView: View {
                 NSApp.activate(ignoringOtherApps: true)
                 openSettings()
             }
-            iconButton("Quit Repolark", "power", key: "q") { NSApp.terminate(nil) }
+            iconButton("Quit Repolark", "power", key: "q") {
+                AppDelegate.quitCompletely = true
+                NSApp.terminate(nil)
+            }
         }
     }
 
