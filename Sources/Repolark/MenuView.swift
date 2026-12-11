@@ -29,6 +29,8 @@ struct MenuView: View {
             }
             Divider()
             Button {
+                // "Keep in Menu Bar" hid the Dock icon; bring it back first, or the window opens behind other apps.
+                NSApp.setActivationPolicy(.regular)
                 openWindow(id: "dashboard")
                 // A menu bar app is not in front on its own.
                 NSApp.activate(ignoringOtherApps: true)

@@ -31,7 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // Clicking the menu bar bird also activates the app and can land here; only a real reopen event (Dock, Finder) opens the dashboard.
         let isReopenEvent = NSAppleEventManager.shared().currentAppleEvent?.eventID == kAEReopenApplication
-        if !hasVisibleWindows && isReopenEvent { NotificationCenter.default.post(name: dockClicked, object: nil) }
+        guard isReopenEvent else { return true }
+        // The menu's own panel can count as visible, so bring the Dock icon back here, not only when we open the window.
+        NSApp.setActivationPolicy(.regular)
+        if !hasVisibleWindows { NotificationCenter.default.post(name: dockClicked, object: nil) }
         return true
     }
 }
@@ -70,6 +73,7 @@ private struct MenuBarLabel: View {
         Image(nsImage: birdIcon(singing: badge > 0)).accessibilityLabel("Repolark, \(badge) need you")
             // The menu bar icon is the one view that always exists, so it opens the window for the Dock.
             .onReceive(NotificationCenter.default.publisher(for: dockClicked)) { _ in
+                NSApp.setActivationPolicy(.regular)
                 openWindow(id: "dashboard")
                 NSApp.activate(ignoringOtherApps: true)
             }

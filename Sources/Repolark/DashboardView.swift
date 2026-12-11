@@ -88,8 +88,6 @@ struct DashboardView: View {
         }
         .tint(.rlAccent)
         .frame(minWidth: 940, minHeight: 560)
-        // "Keep in Menu Bar" hid the Dock icon; the dashboard brings it back.
-        .onAppear { NSApp.setActivationPolicy(.regular) }
     }
 
     private var isAllClear: Bool { account.visible.map { RepolarkCore.Menu($0).isAllClear } ?? false }
