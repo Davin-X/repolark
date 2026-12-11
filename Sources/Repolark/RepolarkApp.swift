@@ -29,7 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { NotificationCenter.default.post(name: dockClicked, object: nil) }
+        // Clicking the menu bar bird also activates the app and can land here; only a real reopen event (Dock, Finder) opens the dashboard.
+        let isReopenEvent = NSAppleEventManager.shared().currentAppleEvent?.eventID == kAEReopenApplication
+        if !hasVisibleWindows && isReopenEvent { NotificationCenter.default.post(name: dockClicked, object: nil) }
         return true
     }
 }
