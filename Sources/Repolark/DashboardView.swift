@@ -123,6 +123,9 @@ struct DashboardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
         }
+        // Same grey as the columns below, so the bar and content read as one surface.
+        // Not .hidden: that stops double-clicks on the bar from reaching macOS.
+        .toolbarBackground(Color.rlBackground, for: .windowToolbar)
         .tint(.rlAccent)
         // Sidebar 220 + list 360 + the details header's four buttons; any narrower clips both edges.
         .frame(minWidth: 1100, minHeight: 560)
