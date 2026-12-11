@@ -29,6 +29,8 @@ struct MenuView: View {
             }
             Divider()
             Button {
+                // "Keep in Menu Bar" hid the Dock icon; bring it back first, or the window opens behind other apps.
+                NSApp.setActivationPolicy(.regular)
                 openWindow(id: "dashboard")
                 // A menu bar app is not in front on its own.
                 NSApp.activate(ignoringOtherApps: true)
@@ -78,7 +80,10 @@ struct MenuView: View {
                 NSApp.activate(ignoringOtherApps: true)
                 openSettings()
             }
-            iconButton("Quit Repolark", "power", key: "q") { NSApp.terminate(nil) }
+            iconButton("Quit Repolark", "power", key: "q") {
+                AppDelegate.quitCompletely = true
+                NSApp.terminate(nil)
+            }
         }
     }
 
@@ -103,7 +108,7 @@ struct MenuView: View {
             VStack(alignment: .leading, spacing: 6) {
                 header("Dependency updates")
                 Link(destination: updatesPage(snapshot)) {
-                    card(("shippingbox.fill", .secondary, "Dependency updates"), "^[\(menu.dependencyUpdates) update](inflect: true)",
+                    card(("shippingbox.fill", .secondary, "Dependency updates"), Text("^[\(menu.dependencyUpdates) update](inflect: true)"),
                          "\(menu.updatesReady) ready to merge · \(menu.stuckUpdates.count) failing")
                 }
                 .buttonStyle(.plain)
@@ -139,7 +144,7 @@ struct MenuView: View {
 
     private func link(_ row: Row) -> some View {
         Link(destination: row.url) {
-            card(row.kind.look, LocalizedStringKey(row.title), row.note)
+            card(row.kind.look, Text(verbatim: row.title), row.note)
         }
         .buttonStyle(.plain)
         .help("\(row.note)\nRight-click to mute")
@@ -148,12 +153,12 @@ struct MenuView: View {
         }
     }
 
-    private func card(_ look: (symbol: String, color: Color, label: String), _ title: LocalizedStringKey, _ note: String) -> some View {
+    private func card(_ look: (symbol: String, color: Color, label: String), _ title: Text, _ note: String) -> some View {
         HStack(spacing: 10) {
             IconTile(symbol: look.symbol, color: look.color)
                 .accessibilityLabel(look.label)
             VStack(alignment: .leading) {
-                Text(title).fontWeight(.semibold)
+                title.fontWeight(.semibold)
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }

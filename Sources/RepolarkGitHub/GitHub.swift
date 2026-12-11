@@ -6,7 +6,7 @@ public enum GitHub {
     /// Public by design: the device flow has no client secret.
     static let clientID = "Iv23liY7HUddgqsYHh0J"
 
-    // Ephemeral, so private repository names are never cached on disk.
+    // Ephemeral, so GitHub's answers are not cached on disk. (UserDefaults still keeps the names of seen breakage.)
     private static let session = URLSession(configuration: .ephemeral)
 
     public struct Failure: LocalizedError {
@@ -120,7 +120,7 @@ public enum GitHub {
           defaultBranchRef { name target { ... on Commit { committedDate messageHeadline statusCheckRollup { state
             contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
           } } } }
-          pullRequests(states: OPEN, first: 50) { nodes { \(prFields) } }
+          pullRequests(states: OPEN, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { \(prFields) } }
         }
       }
     } }

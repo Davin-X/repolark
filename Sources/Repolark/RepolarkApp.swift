@@ -3,12 +3,37 @@ import SwiftUI
 
 private let dockClicked = Notification.Name("dockClicked")
 
-private final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "")?.apply()
     }
 
+    /// Set by the menu's own Quit button, which always quits.
+    @MainActor static var quitCompletely = false
+
+    /// Quit from the Dock or ⌘Q asks whether to keep watching from the menu bar.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Log out, restart and shut down send a reason; never hold those up.
+        let isSystem = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason) != nil
+        if Self.quitCompletely || isSystem { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Quit Repolark?"
+        alert.informativeText = "Keep it in the menu bar to still hear when something breaks."
+        alert.addButton(withTitle: "Keep in Menu Bar")
+        alert.addButton(withTitle: "Quit Completely")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateNow }
+        NSApp.windows.filter { $0.isVisible && $0.level == .normal }.forEach { $0.close() }
+        NSApp.setActivationPolicy(.accessory)
+        return .terminateCancel
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // Clicking the menu bar bird also activates the app and can land here; only a real reopen event (Dock, Finder) opens the dashboard.
+        let isReopenEvent = NSAppleEventManager.shared().currentAppleEvent?.eventID == kAEReopenApplication
+        guard isReopenEvent else { return true }
+        // The menu's own panel can count as visible, so bring the Dock icon back here, not only when we open the window.
+        NSApp.setActivationPolicy(.regular)
         if !hasVisibleWindows { NotificationCenter.default.post(name: dockClicked, object: nil) }
         return true
     }
@@ -48,6 +73,7 @@ private struct MenuBarLabel: View {
         Image(nsImage: birdIcon(singing: badge > 0)).accessibilityLabel("Repolark, \(badge) need you")
             // The menu bar icon is the one view that always exists, so it opens the window for the Dock.
             .onReceive(NotificationCenter.default.publisher(for: dockClicked)) { _ in
+                NSApp.setActivationPolicy(.regular)
                 openWindow(id: "dashboard")
                 NSApp.activate(ignoringOtherApps: true)
             }
