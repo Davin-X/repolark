@@ -643,7 +643,7 @@ struct DashboardView: View {
         switch filter {
         case .inbox: "Inbox"
         case .broken: "Broken"
-        case .dependencyUpdates: "Updates"
+        case .dependencyUpdates: "Dependencies"
         case .withPullRequests: "Pull Requests"
         case .releases: "Releases"
         case .healthy: "Healthy"
