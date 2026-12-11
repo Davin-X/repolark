@@ -187,7 +187,7 @@ extension Snapshot {
 
 /// The dashboard's sidebar.
 public enum RepoFilter: CaseIterable, Sendable {
-    case inbox, broken, dependencyUpdates, withPullRequests, healthy, all, muted
+    case inbox, broken, dependencyUpdates, withPullRequests, releases, healthy, all, muted
 
     func includes(_ repo: Repo) -> Bool {
         switch self {
@@ -196,6 +196,7 @@ public enum RepoFilter: CaseIterable, Sendable {
         case .broken: repo.state == .broken
         case .dependencyUpdates: repo.pullRequests.contains { $0.isDependencyUpdate }
         case .withPullRequests: !repo.pullRequests.isEmpty
+        case .releases: repo.latestRelease != nil
         case .healthy: repo.state == .healthy
         }
     }

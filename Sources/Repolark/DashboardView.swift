@@ -142,10 +142,19 @@ struct DashboardView: View {
                                  symbol: look.symbol, color: look.color, label: look.label)
                 }
         }
-        return snapshot.repos(filter, muted: account.muted, matching: dashboard.search).map { repo in
+        var repos = snapshot.repos(filter, muted: account.muted, matching: dashboard.search)
+        // Newest release first.
+        if filter == .releases {
+            repos.sort { ($0.latestRelease?.date ?? .distantPast) > ($1.latestRelease?.date ?? .distantPast) }
+        }
+        return repos.map { repo in
             let state = look(repo.state)
             let muted = account.muted.contains(repo.id) ? " · muted" : ""
-            return Entry(id: repo.id, repo: repo.id, url: repo.url, title: repo.name, note: state.label + muted,
+            var note = state.label
+            if filter == .releases, let latest = repo.latestRelease {
+                note = latest.tag + (latest.date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")
+            }
+            return Entry(id: repo.id, repo: repo.id, url: repo.url, title: repo.name, note: note + muted,
                          symbol: state.symbol, color: state.color, label: state.label)
         }
     }
@@ -202,40 +211,46 @@ struct DashboardView: View {
     private func detail(_ entry: Entry) -> some View {
         let repo = account.snapshot?.repos.first { $0.id == entry.repo }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 header(entry, title: repo?.name ?? entry.title,
                        subtitle: repo.map(status) ?? "\(entry.repo) · \(entry.note)")
                 if let repo {
-                    checks(repo)
-                    section("Security alerts") {
-                        if repo.alerts == .unavailable {
-                            Text("Unavailable").foregroundStyle(.secondary)
-                        } else if repo.alerts.count == 0 {
-                            Text("None").foregroundStyle(.secondary)
-                        } else {
-                            Link(repo.alerts.summary,
-                                 destination: repo.url.appending(path: "security/dependabot"))
-                        }
-                    }
-                    section("Pull requests") {
-                        if repo.pullRequests.isEmpty { Text("None open").foregroundStyle(.secondary) }
-                        ForEach(repo.pullRequests, id: \.url) { pr in
-                            Link("#\(String(pr.number)) \(pr.title)\(pr.trouble.map { " · \($0)" } ?? "")", destination: pr.url)
-                        }
-                    }
-                    if let commit = repo.lastCommit {
-                        section("Last commit") {
-                            Text(commit)
-                            if let date = repo.lastCommitDate {
-                                Text(date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption).foregroundStyle(.secondary)
+                    // What is wrong comes first; what is fine stays small.
+                    if dashboard.filter == .releases { releases(repo) }
+                    if !repo.failedChecks.isEmpty { failures(repo) }
+                    if repo.alerts.count > 0 { alerts(repo) }
+                    if !repo.pullRequests.isEmpty {
+                        section("Pull requests", "arrow.triangle.pull", .blue) {
+                            ForEach(repo.pullRequests, id: \.url) { pr in
+                                Link("#\(String(pr.number)) \(pr.title)\(pr.trouble.map { " · \($0)" } ?? "")", destination: pr.url)
                             }
                         }
                     }
+                    if dashboard.filter != .releases && repo.latestRelease != nil { releases(repo) }
+                    if repo.checkRuns.count > repo.failedChecks.count { otherChecks(repo) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        if repo.alerts == .unavailable { Text("Security alerts unavailable") }
+                        if repo.alerts == .zero { Text("No security alerts") }
+                        if repo.pullRequests.isEmpty { Text("No open pull requests") }
+                        if repo.latestRelease == nil { Text("No releases") }
+                        if repo.checkRuns.isEmpty { Text("No checks reported on \(repo.defaultBranch)") }
+                        if let commit = repo.lastCommit {
+                            let date = repo.lastCommitDate.map { " · \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+                            Text(verbatim: "Last commit: \(commit)\(date)")
+                        }
+                    }
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 720, alignment: .leading)
             .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task(id: repo?.failedChecks.compactMap(\.id)) {
+            if let repo { await account.explain(repo) }
+        }
+        .task(id: repo?.id) {
+            if let repo { await account.loadReleases(repo) }
         }
     }
 
@@ -244,7 +259,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(entry, title: pr.title.isEmpty ? pr.label : pr.title,
                        subtitle: "\(pr.repo) #\(String(pr.number))\(pr.author.isEmpty ? "" : " by \(pr.author)")")
-                section("Status") {
+                section("Status", "info.circle", .secondary) {
                     let state = look(Check(name: "", state: pr.checks))
                     Label {
                         Text("Checks: \(state.label.lowercased())")
@@ -256,8 +271,9 @@ struct DashboardView: View {
                     Text(entry.note).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 720, alignment: .leading)
             .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -274,48 +290,169 @@ struct DashboardView: View {
                 .padding(.top, 4)
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [entry.color.opacity(0.18), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
         .card()
     }
 
-    private func checks(_ repo: Repo) -> some View {
-        section("Checks on \(repo.defaultBranch)") {
-            if repo.checkRuns.isEmpty { Text("None reported").foregroundStyle(.secondary) }
-            // Failing first, then ignored, then the rest.
-            let sorted = repo.checkRuns.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
-            ForEach(sorted, id: \.offset) { offset, check in
-                if offset != sorted.first?.offset { Divider() }
-                HStack {
-                    let state = look(check)
-                    Image(systemName: state.symbol).foregroundStyle(state.color).frame(width: 18)
-                        .accessibilityLabel(state.label)
-                    if let url = check.url {
-                        Link(check.name, destination: url)
-                    } else {
-                        Text(check.name)
+    private func failures(_ repo: Repo) -> some View {
+        section("Why it is failing", "xmark.octagon.fill", .red) {
+            ForEach(Array(repo.failedChecks.enumerated()), id: \.offset) { offset, check in
+                if offset > 0 { Divider() }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(verbatim: check.name).fontWeight(.semibold)
+                        Spacer()
+                        if let url = check.url { Link("View log", destination: url) }
+                        ignoreButton(repo, check)
                     }
-                    Spacer()
-                    if check.isIgnored {
-                        Button("Stop Ignoring") { account.setIgnored(repo.id, check.name, false) }
-                            .controlSize(.small).accessibilityLabel("Stop ignoring \(check.name)")
-                    } else if check.state == .failing {
-                        Button("Ignore") { account.setIgnored(repo.id, check.name, true) }
-                            .controlSize(.small).accessibilityLabel("Ignore \(check.name)")
-                            .help("This check will no longer turn \(repo.name) red")
+                    if let reason = check.id.flatMap({ account.reasons[$0] }) {
+                        if let step = reason.step {
+                            Text(verbatim: "Failed at step: \(step)").foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(reason.messages.enumerated()), id: \.offset) { _, message in
+                            Text(verbatim: message)
+                                .font(.callout.monospaced()).lineLimit(6).textSelection(.enabled)
+                                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+                        }
                     }
                 }
-            }
-            if !repo.hasAllChecks && !repo.checkRuns.isEmpty {
-                Text("Not every check is listed, so ignoring cannot turn this one green.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+    private func releases(_ repo: Repo) -> some View {
+        let history = account.releases[repo.id]
+        return section("Releases", "tag.fill", .teal) {
+            if let history {
+                Text(history.total > history.recent.count
+                     ? "\(history.downloads) downloads in the newest \(history.recent.count) of \(history.total) releases"
+                     : "\(history.downloads) downloads in \(history.total) \(history.total == 1 ? "release" : "releases")")
+                    .foregroundStyle(.secondary)
+                ForEach(Array(history.recent.enumerated()), id: \.element.url) { _, release in
+                    Divider()
+                    releaseRow(release, isLatest: release.url == repo.latestRelease?.url)
+                }
+            } else if let latest = repo.latestRelease {
+                // Shown until the history arrives, or if it cannot be read.
+                Link("Latest: \(latest.tag)", destination: latest.url)
+            }
+            Link("Open releases on GitHub", destination: repo.url.appending(path: "releases"))
+        }
+    }
+
+    private func releaseRow(_ release: Release, isLatest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Link(release.tag, destination: release.url).fontWeight(.semibold)
+                if isLatest || release.isPrerelease {
+                    let color = isLatest ? Color.rlGood : Color.rlWarning
+                    Text(isLatest ? "Latest" : "Pre-release").font(.caption.weight(.semibold)).foregroundStyle(color)
+                        .padding(.horizontal, 7).padding(.vertical, 2).background(color.opacity(0.16), in: Capsule())
+                }
+                if let date = release.date {
+                    Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Label("\(release.downloads)", systemImage: "arrow.down.circle")
+                    .monospacedDigit().accessibilityLabel("\(release.downloads) downloads")
+            }
+            ForEach(release.files, id: \.name) { file in
+                HStack {
+                    Text(verbatim: file.name).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text("\(file.downloads)").monospacedDigit()
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func alerts(_ repo: Repo) -> some View {
+        let packages = repo.riskyPackages
+        return section("Security: \(repo.alerts.summary)", "shield.lefthalf.filled", repo.alerts.isSerious ? .red : .rlWarning) {
+            ForEach(Array(packages.prefix(5).enumerated()), id: \.element.name) { offset, package in
+                if offset > 0 { Divider() }
+                HStack(alignment: .top, spacing: 10) {
+                    severityTag(package.worst)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: package.count > 1 ? "\(package.name) · \(package.count) alerts" : package.name)
+                            .fontWeight(.semibold)
+                        Text(verbatim: package.summary).foregroundStyle(.secondary)
+                        Text(verbatim: package.fixedIn.map { "Fix: update to \($0)" } ?? "No fixed version for every alert")
+                            .font(.caption).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Link(packages.count > 5 ? "See all \(packages.count) packages on GitHub" : "Open alerts on GitHub",
+                 destination: repo.url.appending(path: "security/dependabot"))
+        }
+    }
+
+    private func severityTag(_ severity: Severity?) -> some View {
+        let look: (String, Color) = switch severity {
+        case .critical: ("Critical", .red)
+        case .high: ("High", .orange)
+        case .moderate: ("Moderate", .rlWarning)
+        case .low: ("Low", .gray)
+        case nil: ("Unknown", .gray)
+        }
+        return Text(look.0).font(.caption.weight(.semibold)).foregroundStyle(look.1)
+            .frame(width: 70).padding(.vertical, 3)
+            .background(look.1.opacity(0.16), in: Capsule())
+    }
+
+    /// Everything that is not a failure: passing, running and ignored checks.
+    private func otherChecks(_ repo: Repo) -> some View {
+        // Ignored first, so Stop Ignoring is easy to find.
+        let others = repo.checkRuns.filter { $0.state != .failing || $0.isIgnored }
+            .sorted { $0.isIgnored && !$1.isIgnored }
+        return DisclosureGroup(others.count == 1 ? "1 other check" : "\(others.count) other checks") {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(others.enumerated()), id: \.offset) { _, check in
+                    HStack {
+                        let state = look(check)
+                        Image(systemName: state.symbol).foregroundStyle(state.color).frame(width: 18)
+                            .accessibilityLabel(state.label)
+                        if let url = check.url { Link(check.name, destination: url) } else { Text(check.name) }
+                        Spacer()
+                        ignoreButton(repo, check)
+                    }
+                }
+                if !repo.hasAllChecks {
+                    Text("Not every check is listed, so ignoring cannot turn this one green.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 8)
+        }
+        .padding(14)
+        .card()
+    }
+
+    @ViewBuilder private func ignoreButton(_ repo: Repo, _ check: Check) -> some View {
+        if check.isIgnored {
+            Button("Stop Ignoring") { account.setIgnored(repo.id, check.name, false) }
+                .controlSize(.small).accessibilityLabel("Stop ignoring \(check.name)")
+        } else if check.state == .failing {
+            Button("Ignore") { account.setIgnored(repo.id, check.name, true) }
+                .controlSize(.small).accessibilityLabel("Ignore \(check.name)")
+                .help("This check will no longer turn \(repo.name) red")
+        }
+    }
+
+    private func section(_ title: String, _ symbol: String, _ color: Color, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(color)
+            }
+            .font(.headline).accessibilityAddTraits(.isHeader)
             content()
         }
         .padding(14)
@@ -339,10 +476,6 @@ struct DashboardView: View {
         }
     }
 
-    private func rank(_ check: Check) -> Int {
-        if check.isIgnored { 1 } else if check.state == .failing { 0 } else { 2 }
-    }
-
     private func look(_ check: Check) -> (symbol: String, color: Color, label: String) {
         if check.isIgnored { return ("eye.slash", .secondary, "Ignored") }
         return switch check.state {
@@ -359,6 +492,7 @@ struct DashboardView: View {
         case .broken: "Broken"
         case .dependencyUpdates: "Updates"
         case .withPullRequests: "Pull Requests"
+        case .releases: "Releases"
         case .healthy: "Healthy"
         case .all: "All Repositories"
         case .muted: "Muted"
@@ -371,6 +505,7 @@ struct DashboardView: View {
         case .broken: .red
         case .dependencyUpdates: .purple
         case .withPullRequests: .blue
+        case .releases: .indigo
         case .healthy: .rlGood
         case .all: .teal
         case .muted: .gray
@@ -383,6 +518,7 @@ struct DashboardView: View {
         case .broken: "xmark.octagon"
         case .dependencyUpdates: "shippingbox"
         case .withPullRequests: "arrow.triangle.pull"
+        case .releases: "tag"
         case .healthy: "checkmark.circle"
         case .all: "square.stack"
         case .muted: "bell.slash"

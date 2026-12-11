@@ -3,11 +3,27 @@ import RepolarkCore
 
 extension Snapshot {
     /// Made-up repositories, for working on the screens: `Repolark --demo`.
+    static var demoReasons: [String: FailureReason] {
+        ["lint": FailureReason(step: "Run linter", messages: ["src/limit.js:14 'window' is assigned but never used"]),
+         "e2e": FailureReason(step: "Run browser tests", messages: ["Timed out waiting for the sign-in button"])]
+    }
+
+    static var demoReleases: [String: ReleaseHistory] {
+        func release(_ tag: String, daysAgo: Double, downloads: Int) -> Release {
+            Release(tag: tag, url: URL(string: "https://github.com/octocat/docs-site/releases/tag/\(tag)")!,
+                    date: Date().addingTimeInterval(-daysAgo * 86400),
+                    files: [Release.File(name: "docs-\(tag).zip", downloads: downloads)])
+        }
+        return ["octocat/docs-site": ReleaseHistory(total: 2, recent: [
+            release("v1.1.0", daysAgo: 2, downloads: 48), release("v1.0.0", daysAgo: 40, downloads: 310),
+        ])]
+    }
+
     static var demo: Snapshot {
         func url(_ path: String) -> URL { URL(string: "https://github.com/octocat/\(path)")! }
         return Snapshot(account: "octocat", repos: [
             Repo(id: "octocat/api-server", url: url("api-server"), checks: .failing, alerts: .zero,
-                 checkRuns: [Check(name: "lint"), Check(name: "e2e"), Check(name: "build", state: .passing)],
+                 checkRuns: [Check(name: "lint", id: "lint"), Check(name: "e2e", id: "e2e"), Check(name: "build", state: .passing)],
                  lastCommit: "Add rate limiting", lastCommitDate: Date().addingTimeInterval(-3 * 86400),
                  failingSince: Date().addingTimeInterval(-3 * 86400)),
             Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 2, worst: .low), pullRequests: [
@@ -15,9 +31,14 @@ extension Snapshot {
                 PullRequest(repo: "octocat/cli", number: 9, url: url("cli/pull/9"), checks: .failing,
                             title: "Add a --json flag", author: "hubot"),
             ]),
-            Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 2, worst: .high)),
+            Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 3, worst: .high), advisories: [
+                Advisory(package: "lodash", summary: "Command injection in template", severity: .high, fixedIn: "4.17.21"),
+                Advisory(package: "lodash", summary: "Regular expression denial of service", severity: .moderate, fixedIn: "4.17.21"),
+                Advisory(package: "request", summary: "Server-side request forgery", severity: .moderate),
+            ]),
             Repo(id: "octocat/mobile", url: url("mobile"), checks: .running),
-            Repo(id: "octocat/docs-site", url: url("docs-site"), checks: .passing, alerts: .zero),
+            Repo(id: "octocat/docs-site", url: url("docs-site"), checks: .passing, alerts: .zero,
+                 latestRelease: demoReleases["octocat/docs-site"]?.recent.first),
             Repo(id: "octocat/design-system", url: url("design-system"), checks: .passing, alerts: .zero),
             Repo(id: "octocat/infra", url: url("infra"), checks: .passing, alerts: .zero),
         ], inbox: Inbox(reviewRequests: [PullRequest(repo: "octocat/docs", number: 7, url: url("docs/pull/7"),
