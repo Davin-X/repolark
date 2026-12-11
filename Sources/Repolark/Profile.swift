@@ -63,36 +63,11 @@ struct RefreshButton: View {
 enum Appearance: String, CaseIterable {
     case system, light, dark
 
-    var next: Appearance { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
-
-    var symbol: String {
-        switch self {
-        case .system: "desktopcomputer"
-        case .light: "sun.max"
-        case .dark: "moon"
-        }
-    }
-
     @MainActor func apply() {
         NSApp.appearance = switch self {
         case .system: nil
         case .light: NSAppearance(named: .aqua)
         case .dark: NSAppearance(named: .darkAqua)
         }
-    }
-}
-
-/// Each click moves on: system, light, dark.
-struct ThemeButton: View {
-    @AppStorage("appearance") private var appearance = Appearance.system
-
-    var body: some View {
-        Button {
-            appearance = appearance.next
-            appearance.apply()
-        } label: {
-            Label("Theme: \(appearance.rawValue.capitalized)", systemImage: appearance.symbol)
-        }
-        .help("Theme: \(appearance.rawValue.capitalized). Click for \(appearance.next.rawValue.capitalized).")
     }
 }
