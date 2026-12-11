@@ -29,7 +29,6 @@ struct DashboardView: View {
     let account: Account
     let dashboard: Dashboard
     @Environment(\.openURL) private var openURL
-    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var dashboard = dashboard
@@ -37,7 +36,7 @@ struct DashboardView: View {
         let entries = entries(filter)
         // The first item is open until you pick one, so the details are never blank.
         let selected = entries.first { $0.id == dashboard.selection } ?? entries.first
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView {
             List(RepoFilter.allCases, id: \.self, selection: $dashboard.filter) { filter in
                 let count = count(filter)
                 Label {
@@ -85,18 +84,22 @@ struct DashboardView: View {
             .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
-            // With the sidebar hidden, the title becomes a dropdown of the tabs.
-            .navigationTitle(columns == .all ? Self.title(filter) : "")
+            .navigationTitle(Self.title(filter))
+            // The stock title stretches over the empty bar and eats the double-click that zooms
+            // the window; a dropdown also switches tabs while the sidebar is hidden.
+            .hidingToolbarTitle()
             .toolbar {
-                if columns != .all {
-                    ToolbarItem(placement: .navigation) {
-                        Menu(Self.title(filter)) {
-                            ForEach(RepoFilter.allCases, id: \.self) { tab in
-                                Button(Self.title(tab)) { dashboard.filter = tab }
-                            }
+                ToolbarItem(placement: .navigation) {
+                    Menu {
+                        ForEach(RepoFilter.allCases, id: \.self) { tab in
+                            Button(Self.title(tab)) { dashboard.filter = tab }
                         }
-                        .fixedSize()
+                    } label: {
+                        Text(Self.title(filter)).font(.headline)
                     }
+                    .menuStyle(.borderlessButton)
+                    .tint(.primary)
+                    .fixedSize()
                 }
                 ToolbarItem(placement: .primaryAction) {
                     SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
@@ -740,5 +743,12 @@ private struct SearchField: NSViewRepresentable {
         var requests = 0
         init(text: Binding<String>) { self.text = text }
         @objc func changed(_ field: NSSearchField) { text.wrappedValue = field.stringValue }
+    }
+}
+
+private extension View {
+    // shortcut: macOS 14 keeps the stretched title, so double-click there still does nothing; drop when the app needs 15.
+    @ViewBuilder func hidingToolbarTitle() -> some View {
+        if #available(macOS 15, *) { toolbar(removing: .title) } else { self }
     }
 }

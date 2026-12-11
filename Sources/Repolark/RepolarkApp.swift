@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DashboardView(account: account, dashboard: dashboard)
         }
         .defaultSize(width: 1100, height: 700)
+        // Keeps the tall bar now that the dashboard hides the stock title.
+        .windowToolbarStyle(.unified)
         .commands {
             // refresh() ignores a second press and a signed-out one by itself.
             CommandGroup(after: .toolbar) {
