@@ -6,10 +6,44 @@ private let dockClicked = Notification.Name("dockClicked")
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "")?.apply()
+        // The bar shows the columns' own grey and no divider, so it meets them cleanly. Set on the window, not with
+        // SwiftUI's toolbarBackground, which stops double-clicks on the bar from reaching macOS.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                for window in NSApp.windows where window.identifier?.rawValue.hasPrefix("dashboard") == true {
+                    window.titlebarSeparatorStyle = .none
+                    window.titlebarAppearsTransparent = true
+                }
+            }
+        }
+        // Under the transparent bar the columns take the clicks; hand a double-click there back to the
+        // title bar, which runs the user's own setting (Fill, Zoom or Minimize).
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            let handled = MainActor.assumeIsolated {
+                guard event.clickCount == 2, let window = event.window, window.titlebarAppearsTransparent,
+                      event.locationInWindow.y > window.contentLayoutRect.maxY,
+                      let content = window.contentView, let frame = content.superview,
+                      frame.hitTest(event.locationInWindow)?.isDescendant(of: content) == true else { return false }
+                switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+                case "None": break
+                case "Minimize": window.miniaturize(nil)
+                case "Fill":
+                    // Fill takes the whole visible screen; a second double-click puts it back.
+                    guard let screen = window.screen?.visibleFrame else { break }
+                    if window.frame == screen, let old = AppDelegate.unfilled { window.setFrame(old, display: true, animate: true) }
+                    else { AppDelegate.unfilled = window.frame; window.setFrame(screen, display: true, animate: true) }
+                default: window.zoom(nil)
+                }
+                return true
+            }
+            return handled ? nil : event
+        }
     }
 
     /// Set by the menu's own Quit button, which always quits.
     @MainActor static var quitCompletely = false
+    /// The dashboard's frame before a double-click filled the screen.
+    @MainActor static var unfilled: NSRect?
 
     /// Quit from the Dock or ⌘Q asks whether to keep watching from the menu bar.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
