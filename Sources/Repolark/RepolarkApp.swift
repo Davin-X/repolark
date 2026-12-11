@@ -6,6 +6,16 @@ private let dockClicked = Notification.Name("dockClicked")
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "")?.apply()
+        // The bar shows the columns' own grey and no divider, so it meets them cleanly. Set on the window, not with
+        // SwiftUI's toolbarBackground, which stops double-clicks on the bar from reaching macOS.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                for window in NSApp.windows where window.identifier?.rawValue.hasPrefix("dashboard") == true {
+                    window.titlebarSeparatorStyle = .none
+                    window.titlebarAppearsTransparent = true
+                }
+            }
+        }
     }
 
     /// Set by the menu's own Quit button, which always quits.
