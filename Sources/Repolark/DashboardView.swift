@@ -29,6 +29,7 @@ struct DashboardView: View {
     let account: Account
     let dashboard: Dashboard
     @Environment(\.openURL) private var openURL
+    @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
         @Bindable var dashboard = dashboard
@@ -36,7 +37,7 @@ struct DashboardView: View {
         let entries = entries(filter)
         // The first item is open until you pick one, so the details are never blank.
         let selected = entries.first { $0.id == dashboard.selection } ?? entries.first
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(RepoFilter.allCases, id: \.self, selection: $dashboard.filter) { filter in
                 let count = count(filter)
                 Label {
@@ -84,8 +85,19 @@ struct DashboardView: View {
             .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
-            .navigationTitle(Self.title(filter))
+            // With the sidebar hidden, the title becomes a dropdown of the tabs.
+            .navigationTitle(columns == .all ? Self.title(filter) : "")
             .toolbar {
+                if columns != .all {
+                    ToolbarItem(placement: .navigation) {
+                        Menu(Self.title(filter)) {
+                            ForEach(RepoFilter.allCases, id: \.self) { tab in
+                                Button(Self.title(tab)) { dashboard.filter = tab }
+                            }
+                        }
+                        .fixedSize()
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
                                 prompt: filter == .inbox ? "Search inbox" : "Search repositories")
