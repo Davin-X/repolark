@@ -63,6 +63,24 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(row.url, run)
     }
 
+    func testASnoozedItemStaysAwayUntilItsTimeOrAChange() {
+        let now = Date(timeIntervalSince1970: 0)
+        var snapshot = Snapshot(account: "me", repos: [repo(.failing)], inbox: Inbox())
+        let row = Menu(snapshot, now: now).inbox[0]
+        snapshot.snoozed = [row.key: row.snoozed(until: now.addingTimeInterval(60))]
+        XCTAssertEqual(Menu(snapshot, now: now).badge, 0)
+        XCTAssertEqual(Menu(snapshot, now: now).snoozedCount, 1)
+        XCTAssertEqual(Menu(snapshot, now: now.addingTimeInterval(61)).badge, 1)
+        snapshot.repos[0].checks = .running
+        XCTAssertEqual(Menu(snapshot, now: now).heldSnoozes, snapshot.snoozed)
+        snapshot.repos[0].checks = .passing
+        XCTAssertEqual(Menu(snapshot, now: now).heldSnoozes, [:])
+        snapshot.repos[0].checks = .failing
+        snapshot.repos[0].alerts = .open(count: 1, worst: .critical)
+        XCTAssertEqual(Menu(snapshot, now: now).badge, 1)
+        XCTAssertEqual(Menu(snapshot, now: now).heldSnoozes, [:])
+    }
+
     func testFailingSinceSurvivesNewCommits() {
         let old = Date(timeIntervalSince1970: 0), new = Date(timeIntervalSince1970: 500)
         var broken = repo(.failing)

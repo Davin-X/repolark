@@ -21,6 +21,8 @@ private struct Entry: Identifiable {
     let symbol: String
     let color: Color
     let label: String
+    /// Set for inbox items, which can be snoozed.
+    var row: Row?
 }
 
 struct DashboardView: View {
@@ -137,7 +139,7 @@ struct DashboardView: View {
                 .map { row in
                     let look = row.look
                     return Entry(id: row.id, repo: row.repo, url: row.url, title: row.title, note: row.note,
-                                 symbol: look.symbol, color: look.color, label: look.label)
+                                 symbol: look.symbol, color: look.color, label: look.label, row: row)
                 }
         }
         var repos = snapshot.repos(filter, muted: account.muted, matching: dashboard.search)
@@ -214,11 +216,17 @@ struct DashboardView: View {
                 .contextMenu(forSelectionType: String.self) { ids in
                     if let entry = entries.first(where: { ids.contains($0.id) }) {
                         Button("Open on GitHub") { openURL(entry.url) }
+                        if let row = entry.row { SnoozeMenu(account: account, row: row) }
                         muteButton(entry.repo)
                     }
                 } primaryAction: { ids in
                     if let entry = entries.first(where: { ids.contains($0.id) }) { openURL(entry.url) }
                 }
+            }
+            let snoozed = account.visible.map { RepolarkCore.Menu($0).snoozedCount } ?? 0
+            if filter == .inbox && snoozed > 0 {
+                Button("\(snoozed) snoozed · Show again") { account.wakeSnoozed() }
+                    .buttonStyle(.link).font(.callout).padding(8)
             }
         }
     }
@@ -363,6 +371,10 @@ struct DashboardView: View {
                 .accessibilityLabel("Open repository")
             } else {
                 Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
+            }
+            if let row = entry.row {
+                SnoozeMenu(account: account, row: row)
+                    .menuStyle(.button).buttonStyle(AccentButtonStyle(isQuiet: true)).menuIndicator(.hidden)
             }
             muteButton(entry.repo).buttonStyle(AccentButtonStyle(isQuiet: true))
         }
