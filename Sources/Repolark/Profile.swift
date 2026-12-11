@@ -10,26 +10,25 @@ struct ProfilePanel: View {
         let alerts = snapshot.repos.reduce(0) { $0 + $1.alerts.count }
         let unread = snapshot.repos.filter { $0.alerts == .unavailable }.count
         VStack(spacing: 8) {
-            AsyncImage(url: snapshot.avatar) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+            VStack(spacing: 6) {
+                AsyncImage(url: snapshot.avatar) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+                }
+                .frame(width: 40, height: 40)
+                .clipShape(.circle)
+                .accessibilityHidden(true)
+                Link("@\(snapshot.account)", destination: URL(string: "https://github.com")!.appending(path: snapshot.account))
+                    .font(.headline).foregroundStyle(.primary).lineLimit(1)
             }
-            .frame(width: 64, height: 64)
-            .clipShape(.circle)
-            .overlay(Circle().stroke(Color.rlAccent, lineWidth: 2))
-            .accessibilityHidden(true)
-            Link("@\(snapshot.account)", destination: URL(string: "https://github.com")!.appending(path: snapshot.account))
-                .font(.headline).foregroundStyle(.primary).lineLimit(1)
             HStack(spacing: 0) {
                 total("\(snapshot.repos.count)", "repos")
-                total("\(pullRequests)", "open PRs")
+                total("\(pullRequests)", pullRequests == 1 ? "open PR" : "open PRs")
                 // Alerts that could not be read are not zero: "–" for none read, "+" for some missing.
                 total(unread == 0 ? "\(alerts)" : unread == snapshot.repos.count ? "–" : "\(alerts)+", "alerts")
                     .help(unread == 0 ? "Open security alerts" : "Alerts could not be read in \(unread) of your repositories")
             }
-            .padding(.vertical, 8)
-            .card()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 10)
@@ -45,18 +44,34 @@ struct ProfilePanel: View {
     }
 }
 
+struct RefreshButton: View {
+    let account: Account
+
+    var body: some View {
+        Button { Task { await account.refresh() } } label: {
+            if account.isBusy {
+                ProgressView().controlSize(.small).accessibilityLabel("Refreshing")
+            } else {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+        }
+        .disabled(!account.isSignedIn || account.isBusy)
+        .help(account.updated.map { "Refreshed \($0.formatted(date: .omitted, time: .shortened)). Refresh (⌘R)" } ?? "Refresh (⌘R)")
+    }
+}
+
 enum Appearance: String, CaseIterable {
     case system, light, dark
 
+    var next: Appearance { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
+
     var symbol: String {
         switch self {
-        case .system: "circle.lefthalf.filled"
+        case .system: "desktopcomputer"
         case .light: "sun.max"
         case .dark: "moon"
         }
     }
-
-    var next: Appearance { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
 
     @MainActor func apply() {
         NSApp.appearance = switch self {
@@ -67,7 +82,7 @@ enum Appearance: String, CaseIterable {
     }
 }
 
-/// Cycles system, light and dark.
+/// Each click moves on: system, light, dark.
 struct ThemeButton: View {
     @AppStorage("appearance") private var appearance = Appearance.system
 
@@ -76,10 +91,8 @@ struct ThemeButton: View {
             appearance = appearance.next
             appearance.apply()
         } label: {
-            Image(systemName: appearance.symbol)
+            Label("Theme: \(appearance.rawValue)", systemImage: appearance.symbol)
         }
-        .buttonStyle(.borderless)
-        .help("Theme: \(appearance.rawValue). Click to change.")
-        .accessibilityLabel("Theme: \(appearance.rawValue)")
+        .help("Theme: \(appearance.rawValue). Click for \(appearance.next.rawValue).")
     }
 }

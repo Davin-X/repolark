@@ -53,6 +53,14 @@ public struct RiskyPackage: Sendable, Equatable {
     public var summary: String
     /// The version that clears every alert; nil when any of them has no fix.
     public var fixedIn: String?
+    /// How many of the alerts have a fixed version.
+    public var fixable: Int
+
+    public var fixNote: String {
+        if let fixedIn { "Fix: update to \(fixedIn)" }
+        else if fixable == 0 { "No fix available" }
+        else { "Fix available for \(fixable) of \(count) alerts" }
+    }
 }
 
 /// Why a check failed.
@@ -75,6 +83,13 @@ public struct Release: Sendable, Equatable {
             self.name = name
             self.downloads = downloads
         }
+
+        /// A checksum or signature: fetched along with the app, so counting it counts the download twice.
+        var isChecksum: Bool {
+            let name = name.lowercased()
+            return ["sha1sums", "sha256sums", "sha512sums", "checksums"].contains { name.contains($0) }
+                || [".sha1", ".sha256", ".sha512", ".md5", ".sig", ".asc"].contains { name.hasSuffix($0) }
+        }
     }
 
     public var tag: String
@@ -93,7 +108,9 @@ public struct Release: Sendable, Equatable {
         self.files = files
     }
 
-    public var downloads: Int { files.reduce(0) { $0 + $1.downloads } }
+    /// The files people download for themselves.
+    public var downloadFiles: [File] { files.filter { !$0.isChecksum } }
+    public var downloads: Int { downloadFiles.reduce(0) { $0 + $1.downloads } }
 }
 
 /// The newest releases of one repository.
@@ -215,7 +232,8 @@ public struct Repo: Sendable {
             let fixes = found.compactMap(\.fixedIn)
             return RiskyPackage(name: name, count: found.count, worst: worst.severity, summary: worst.summary,
                                 fixedIn: fixes.count == found.count
-                                    ? fixes.max { $0.compare($1, options: .numeric) == .orderedAscending } : nil)
+                                    ? fixes.max { $0.compare($1, options: .numeric) == .orderedAscending } : nil,
+                                fixable: fixes.count)
         }
         .sorted { (-($0.worst?.rawValue ?? -1), -$0.count, $0.name) < (-($1.worst?.rawValue ?? -1), -$1.count, $1.name) }
     }

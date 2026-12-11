@@ -27,6 +27,8 @@ public struct Row: Sendable, Identifiable {
     public let note: String
     public let url: URL
     public let repo: String
+    /// There for its security alerts, not for a failing check.
+    public var isSecurity = false
 
     public var id: String { url.absoluteString + title }
 }
@@ -63,7 +65,9 @@ public struct Menu: Sendable {
                 why.append(["\(repo.defaultBranch) failing", age(since: repo.failingSince, now: now)].compactMap { $0 }.joined(separator: " "))
                 if !repo.failedChecks.isEmpty {
                     let more = repo.failedChecks.count - 2
-                    why.append(repo.failedChecks.prefix(2).map(\.name).joined(separator: ", ") + (more > 0 ? " +\(more)" : ""))
+                    // Labelled, because a check's name can read like a verdict ("informational").
+                    let label = repo.failedChecks.count == 1 ? "check" : "checks"
+                    why.append("\(label): " + repo.failedChecks.prefix(2).map(\.name).joined(separator: ", ") + (more > 0 ? " +\(more)" : ""))
                 }
             }
             if repo.alerts.count > 0 { why.append(repo.alerts.summary) }
@@ -73,7 +77,7 @@ public struct Menu: Sendable {
                     ? failedRun ?? repo.url.appending(path: "actions")
                     : repo.url.appending(path: "security/dependabot")
                 let row = Row(kind: repo.state == .broken ? .broken : .warning, title: repo.name,
-                              note: why.joined(separator: " · "), url: url, repo: repo.id)
+                              note: why.joined(separator: " · "), url: url, repo: repo.id, isSecurity: repo.checks != .failing)
                 if repo.state == .broken { red.append(row) } else { worthALook.append(row) }
             }
             if repo.checks == .running { running.append(repo.name) }
@@ -134,11 +138,11 @@ extension PullRequest {
 }
 
 extension Alerts {
-    /// "2 alerts, high"
+    /// "2 security alerts · highest: high"
     public var summary: String {
         guard case .open(let count, let worst) = self else { return "Unavailable" }
-        let serious = isSerious ? ", \(worst == .critical ? "critical" : "high")" : ""
-        return "\(count) alert\(count == 1 ? "" : "s")\(serious)"
+        let highest = worst.map { " · highest: \($0)" } ?? ""
+        return "\(count) security alert\(count == 1 ? "" : "s")\(highest)"
     }
 }
 

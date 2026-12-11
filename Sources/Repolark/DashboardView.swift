@@ -7,6 +7,8 @@ import SwiftUI
     var filter: RepoFilter? = .inbox
     var selection: String?
     var search = ""
+    /// Goes up each time ⌘F asks for the search box.
+    var searchRequests = 0
 }
 
 /// One line of the middle column: an inbox item or a repository.
@@ -38,102 +40,90 @@ struct DashboardView: View {
                 Label {
                     Text(title(filter))
                 } icon: {
-                    IconTile(symbol: symbol(filter), color: color(filter), size: 20, isSolid: true)
-                        .opacity(count == 0 ? 0.45 : 1)
+                    // Colour only where it means a state.
+                    Image(systemName: symbol(filter))
+                        .foregroundStyle(count > 0 && filter == .broken ? Color.red
+                                         : count > 0 && filter == .healthy ? Color.rlGood : Color.secondary)
                 }
                 .badge(count)
                 .padding(.vertical, 2)
             }
             .safeAreaInset(edge: .top) {
-                if let visible = account.visible { ProfilePanel(snapshot: visible) }
+                if let visible = account.visible {
+                    ProfilePanel(snapshot: visible)
+                }
             }
             .safeAreaInset(edge: .bottom) {
-                HStack {
+                HStack(spacing: 16) {
                     SettingsLink { Label("Settings", systemImage: "gearshape") }
-                        .buttonStyle(.borderless)
-                    Spacer()
+                        .help("Settings")
                     ThemeButton()
+                    Spacer()
+                    if let updated = account.updated {
+                        Text("Refreshed \(updated.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption2).foregroundStyle(.secondary).imageScale(.small)
+                    }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .imageScale(.large)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
+            // On the sidebar, so it sits beside the collapse button.
+            .toolbar { ToolbarItem { RefreshButton(account: account) } }
             .navigationSplitViewColumnWidth(200)
-        } detail: {
-            VStack(spacing: 0) {
-                if let visible = account.visible { overview(RepolarkCore.Menu(visible), visible) }
-                if !account.changes.isEmpty {
-                    SinceCard(changes: account.changes) { change in
-                        dashboard.filter = .all
-                        dashboard.search = ""
-                        dashboard.selection = change.repo
-                    }
-                    .padding(.horizontal, 16).padding(.bottom, 8)
-                }
-                HStack(spacing: 0) {
-                    list(entries, filter, selected: selected?.id).frame(width: 340)
-                    Divider()
-                    Group {
-                        if !account.isSignedIn && account.snapshot == nil {
-                            SignInView(account: account).frame(maxWidth: 340)
-                        } else if let selected, let pr = account.snapshot?.pullRequest(at: selected.url) {
-                            detail(selected, pr)
-                        } else if let selected {
-                            detail(selected)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
+        } content: {
+            list(entries, filter, selected: selected?.id)
+            // Same colour as the details, so only the sidebar stands apart.
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
             .navigationTitle(title(filter))
             .toolbar {
-                Button { Task { await account.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .keyboardShortcut("r").disabled(!account.isSignedIn || account.isBusy)
-                    .help("Refresh")
+                ToolbarItem(placement: .primaryAction) {
+                    SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
+                                prompt: filter == .inbox ? "Search inbox" : "Search repositories")
+                        .frame(width: 170)
+                }
             }
-            .searchable(text: $dashboard.search, prompt: "Search")
+            // Wide enough for the tab name and the search box side by side.
+            .navigationSplitViewColumnWidth(min: 360, ideal: 380, max: 460)
+        } detail: {
+            Group {
+                if !account.isSignedIn && account.snapshot == nil {
+                    SignInView(account: account).frame(maxWidth: 340)
+                } else if let selected, let pr = account.snapshot?.pullRequest(at: selected.url) {
+                    detail(selected, pr)
+                } else if let selected {
+                    detail(selected)
+                } else {
+                    ContentUnavailableView("No Selection", systemImage: symbol(filter))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.rlBackground)
+            // Takes up the rest of the bar, so the search box stays beside the tab name.
+            .toolbar { ToolbarItem(placement: .primaryAction) { Spacer() } }
         }
+        // No grey band: its edge never lined up with the sidebar's.
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .tint(.rlAccent)
         .frame(minWidth: 940, minHeight: 560)
     }
 
     private var isAllClear: Bool { account.visible.map { RepolarkCore.Menu($0).isAllClear } ?? false }
 
-    private func overview(_ menu: RepolarkCore.Menu, _ snapshot: Snapshot) -> some View {
-        let updated = account.updated.map { " · updated \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
-        let health = snapshot.health
-        let healthy = health.first { $0.health == .healthy }?.count ?? 0
-        // The Inbox also lists these, so say so: otherwise its number looks wrong.
-        let rest = menu.inbox.count - menu.needsYou.count
-        let more = rest > 0 ? "\(rest) more in the Inbox · " : ""
-        // Old or partial data must not claim all is well.
-        let isClear = menu.isAllClear && account.problem == nil
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if menu.badge > 0 {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("\(menu.badge)").font(.system(size: 30, weight: .bold, design: .rounded))
-                                .monospacedDigit().foregroundStyle(Color.rlAccent)
-                            Text(menu.badge == 1 ? "needs you" : "need you").font(.title3).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(isClear ? "All clear" : "Nothing urgent")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
-                            .foregroundStyle(isClear ? Color.rlGood : Color.primary)
-                    }
-                    Text("\(more)\(healthy) of \(snapshot.repos.count) healthy\(updated)").font(.callout).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-                Spacer()
+    private var sinceCard: some View {
+        SinceCard(changes: account.changes) { change in
+            dashboard.search = ""
+            if let row = account.visible.flatMap({ RepolarkCore.Menu($0).inbox.first { $0.repo == change.repo } }) {
+                dashboard.selection = row.id
+            } else {
+                dashboard.filter = change.kind == .release || change.kind == .downloads ? .releases : .all
+                dashboard.selection = change.repo
             }
-            if !health.isEmpty { HealthBar(parts: health) }
         }
-        .padding(18)
-        .card()
-        .padding([.horizontal, .top], 16)
-        .padding(.bottom, 8)
     }
 
     // MARK: Middle column
@@ -145,7 +135,7 @@ struct DashboardView: View {
             return RepolarkCore.Menu(visible).inbox
                 .filter { dashboard.search.isEmpty || $0.title.localizedCaseInsensitiveContains(dashboard.search) }
                 .map { row in
-                    let look = row.kind.look
+                    let look = row.look
                     return Entry(id: row.id, repo: row.repo, url: row.url, title: row.title, note: row.note,
                                  symbol: look.symbol, color: look.color, label: look.label)
                 }
@@ -159,12 +149,21 @@ struct DashboardView: View {
             let state = look(repo.state)
             let muted = account.muted.contains(repo.id) ? " · muted" : ""
             var note = state.label
+            let isSecurity = repo.checks != .failing && repo.alerts.count > 0
+                && ![.releases, .withPullRequests, .dependencyUpdates].contains(filter)
+            if isSecurity { note = repo.alerts.summary }
+            if filter == .withPullRequests || filter == .dependencyUpdates {
+                let pulls = repo.pullRequests.filter { filter == .withPullRequests || $0.isDependencyUpdate }
+                if let first = pulls.first {
+                    note = name(first) + (pulls.count > 1 ? " +\(pulls.count - 1) more" : "")
+                }
+            }
             if filter == .releases, let latest = repo.latestRelease {
                 note = latest.tag + (latest.date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")
-                if let week = account.downloadLog[repo.id]?.gained(days: 7), week.total > 0 { note += " · +\(week.total)" }
+                if let week = account.downloadLog[repo.id]?.gained(days: 7), week.total > 0 { note += " · +\(week.total) this week" }
             }
             return Entry(id: repo.id, repo: repo.id, url: repo.url, title: repo.name, note: note + muted,
-                         symbol: state.symbol, color: state.color, label: state.label)
+                         symbol: isSecurity ? "exclamationmark.shield.fill" : state.symbol, color: state.color, label: state.label)
         }
     }
 
@@ -176,7 +175,8 @@ struct DashboardView: View {
     @ViewBuilder private func list(_ entries: [Entry], _ filter: RepoFilter, selected: String?) -> some View {
         VStack(spacing: 0) {
             if let problem = account.problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
+                let age = account.updated.map { " · data from \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+                Label(problem + age, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
             if filter == .releases, let week = weekOfDownloads {
                 Text(week).font(.callout.weight(.semibold)).foregroundStyle(Color.rlGood).padding(8)
@@ -184,22 +184,32 @@ struct DashboardView: View {
             if account.snapshot == nil {
                 message(account.isSignedIn ? "Reading GitHub…" : "Sign in to see your repositories.")
             } else if entries.isEmpty {
-                message(filter == .inbox && dashboard.search.isEmpty && account.problem == nil && isAllClear ? "Nothing needs you" : "Nothing here")
+                if filter == .inbox && !account.changes.isEmpty { sinceCard.padding(12) }
+                ContentUnavailableView(emptyMessage(filter), systemImage: symbol(filter))
             } else {
-                List(entries, selection: Binding(get: { selected }, set: { dashboard.selection = $0 })) { entry in
-                    HStack(spacing: 10) {
-                        IconTile(symbol: entry.symbol, color: entry.color)
-                            .accessibilityLabel(entry.label)
-                        VStack(alignment: .leading) {
-                            Text(entry.title).fontWeight(.semibold)
-                            Text(entry.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
+                List(selection: Binding(get: { selected }, set: { dashboard.selection = $0 })) {
+                    if filter == .inbox && !account.changes.isEmpty {
+                        sinceCard.padding(.bottom, 6).listRowSeparator(.hidden).selectionDisabled()
                     }
-                    .padding(.vertical, 5)
-                    .accessibilityElement(children: .combine)
-                    .listRowSeparator(.hidden)
+                    ForEach(entries) { entry in
+                        HStack(spacing: 10) {
+                            IconTile(symbol: entry.symbol, color: entry.color)
+                                .accessibilityLabel(entry.label)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.title).fontWeight(.semibold)
+                                Text(entry.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                        .padding(.vertical, 5)
+                        .padding(.leading, 6)
+                        // Stays visible when the grey system highlight fades with focus elsewhere.
+                        .overlay(alignment: .leading) {
+                            if entry.id == selected { Capsule().fill(Color.rlAccent).frame(width: 3).padding(.vertical, 6) }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .listRowSeparator(.hidden)
+                    }
                 }
-                .scrollContentBackground(.hidden)
                 // The primary action is Return or a double click.
                 .contextMenu(forSelectionType: String.self) { ids in
                     if let entry = entries.first(where: { ids.contains($0.id) }) {
@@ -210,6 +220,21 @@ struct DashboardView: View {
                     if let entry = entries.first(where: { ids.contains($0.id) }) { openURL(entry.url) }
                 }
             }
+        }
+    }
+
+    private func emptyMessage(_ filter: RepoFilter) -> String {
+        if !dashboard.search.isEmpty { return "No matches" }
+        return switch filter {
+        // Old or partial data must not claim all is well.
+        case .inbox: account.problem == nil && isAllClear ? "Nothing needs you" : "Nothing here"
+        case .broken: "No broken repositories"
+        case .dependencyUpdates: "No dependency updates waiting"
+        case .withPullRequests: "No open pull requests"
+        case .releases: "No releases"
+        case .healthy: "No healthy repositories"
+        case .all: "No repositories"
+        case .muted: "Nothing muted"
         }
     }
 
@@ -238,36 +263,32 @@ struct DashboardView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header(entry, title: repo?.name ?? entry.title,
-                       subtitle: repo.map(status) ?? "\(entry.repo) · \(entry.note)")
+                       subtitle: repo.map(subtitle) ?? "\(entry.repo) · \(entry.note)",
+                       action: repo.flatMap(mainAction))
                 if let repo {
                     // What is wrong comes first; what is fine stays small.
+                    let pullsFirst = dashboard.filter == .withPullRequests || dashboard.filter == .dependencyUpdates
                     if dashboard.filter == .releases { releases(repo) }
+                    if pullsFirst { pullRequests(repo) }
                     if !repo.failedChecks.isEmpty { failures(repo) }
                     if repo.alerts.count > 0 { alerts(repo) }
-                    if !repo.pullRequests.isEmpty {
-                        section("Pull requests", "arrow.triangle.pull", .blue) {
-                            ForEach(repo.pullRequests, id: \.url) { pr in
-                                Link("#\(String(pr.number)) \(pr.title)\(pr.trouble.map { " · \($0)" } ?? "")", destination: pr.url)
-                            }
-                        }
-                    }
+                    if !pullsFirst { pullRequests(repo) }
                     if dashboard.filter != .releases && repo.latestRelease != nil { releases(repo) }
                     if repo.checkRuns.count > repo.failedChecks.count { otherChecks(repo) }
-                    VStack(alignment: .leading, spacing: 4) {
-                        if repo.alerts == .unavailable { Text("Security alerts unavailable") }
-                        if repo.alerts == .zero { Text("No security alerts") }
-                        if repo.pullRequests.isEmpty { Text("No open pull requests") }
-                        if repo.latestRelease == nil { Text("No releases") }
-                        if repo.checkRuns.isEmpty { Text("No checks reported on \(repo.defaultBranch)") }
+                    section("Details", "info.circle", .secondary) {
+                        if repo.alerts == .unavailable { LabeledContent("Security alerts", value: "Unavailable") }
+                        if repo.alerts == .zero { LabeledContent("Security alerts", value: "None") }
+                        if repo.pullRequests.isEmpty { LabeledContent("Open pull requests", value: "None") }
+                        if repo.latestRelease == nil { LabeledContent("Releases", value: "None") }
+                        if repo.checkRuns.isEmpty { LabeledContent("Checks on \(repo.defaultBranch)", value: "None reported") }
                         if let commit = repo.lastCommit {
                             let date = repo.lastCommitDate.map { " · \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
-                            Text(verbatim: "Last commit: \(commit)\(date)")
+                            LabeledContent("Last commit", value: "\(commit)\(date)")
                         }
                     }
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
                 }
             }
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 760, alignment: .leading)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -296,29 +317,97 @@ struct DashboardView: View {
                     Text(entry.note).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 760, alignment: .leading)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func header(_ entry: Entry, title: String, subtitle: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+    private func subtitle(_ repo: Repo) -> String {
+        guard repo.alerts.count > 0 else { return status(repo) }
+        // Having no checks says nothing about the alerts.
+        return repo.checks == .none ? repo.alerts.summary : "\(repo.alerts.summary) · \(status(repo))"
+    }
+
+    /// Straight to what is wrong, unless you came to look at releases or pull requests.
+    private func mainAction(_ repo: Repo) -> (title: String, url: URL)? {
+        switch dashboard.filter {
+        case .releases, .withPullRequests, .dependencyUpdates: nil
+        default:
+            if repo.checks == .failing {
+                ("View failing check", repo.failedChecks.compactMap(\.url).first ?? repo.url.appending(path: "actions"))
+            } else if repo.alerts.count > 0 {
+                ("View security alerts", repo.url.appending(path: "security/dependabot"))
+            } else {
+                nil
+            }
+        }
+    }
+
+    private func header(_ entry: Entry, title: String, subtitle: String, action: (title: String, url: URL)? = nil) -> some View {
+        let name = HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: entry.symbol, color: entry.color, size: 44).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.bold()).textSelection(.enabled)
                 Text(subtitle).foregroundStyle(.secondary)
-                HStack {
-                    Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
-                    muteButton(entry.repo)
+            }
+        }
+        let buttons = HStack {
+            if let action {
+                Button("\(action.title) ↗") { openURL(action.url) }.buttonStyle(AccentButtonStyle())
+                    .accessibilityLabel(action.title)
+                Button("Open repository ↗") {
+                    openURL(account.snapshot?.repos.first { $0.id == entry.repo }?.url ?? entry.url)
                 }
-                .padding(.top, 4)
+                .buttonStyle(AccentButtonStyle(isQuiet: true))
+                .accessibilityLabel("Open repository")
+            } else {
+                Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
+            }
+            muteButton(entry.repo).buttonStyle(AccentButtonStyle(isQuiet: true))
+        }
+        .fixedSize()
+        // Buttons sit at the right; below the name when the column is narrow.
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                name
+                Spacer()
+                buttons
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                name
+                buttons
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [entry.color.opacity(0.18), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
         .card()
+    }
+
+    @ViewBuilder private func pullRequests(_ repo: Repo) -> some View {
+        let shown = dashboard.filter == .dependencyUpdates ? repo.pullRequests.filter(\.isDependencyUpdate) : repo.pullRequests
+        if !shown.isEmpty {
+            section("Pull requests", "arrow.triangle.pull", .blue) {
+                ForEach(shown, id: \.url) { pr in
+                    let state = look(Check(name: "", state: pr.checks))
+                    Link(destination: pr.url) {
+                        HStack(spacing: 8) {
+                            Image(systemName: state.symbol).foregroundStyle(state.color).frame(width: 18)
+                                .accessibilityLabel("Checks: \(state.label)")
+                            Text(verbatim: name(pr))
+                            Spacer()
+                            if let trouble = pr.trouble { Text(trouble).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func name(_ pr: PullRequest) -> String {
+        pr.title.isEmpty ? "Pull request #\(pr.number)" : "#\(pr.number) \(pr.title)"
     }
 
     private func failures(_ repo: Repo) -> some View {
@@ -328,7 +417,6 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(verbatim: check.name).fontWeight(.semibold)
-                        Spacer()
                         if let url = check.url { Link("View log", destination: url) }
                         ignoreButton(repo, check)
                     }
@@ -393,13 +481,12 @@ struct DashboardView: View {
                 }
                 Spacer()
                 if new > 0 {
-                    Text("+\(new)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.rlGood)
-                        .accessibilityLabel("\(new) new this week")
+                    Text("+\(new) this week").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.rlGood)
                 }
                 Label("\(release.downloads)", systemImage: "arrow.down.circle")
                     .monospacedDigit().accessibilityLabel("\(release.downloads) downloads")
             }
-            ForEach(release.files, id: \.name) { file in
+            ForEach(release.downloadFiles, id: \.name) { file in
                 HStack {
                     Text(verbatim: file.name).lineLimit(1).truncationMode(.middle)
                     Spacer()
@@ -413,7 +500,11 @@ struct DashboardView: View {
 
     private func alerts(_ repo: Repo) -> some View {
         let packages = repo.riskyPackages
-        return section("Security: \(repo.alerts.summary)", "shield.lefthalf.filled", repo.alerts.isSerious ? .red : .rlWarning) {
+        let count = repo.alerts.count
+        // GitHub may send fewer alerts than it counts; then the number of dependencies is unknown.
+        let across = repo.advisories.count == count
+            ? " across \(packages.count) \(packages.count == 1 ? "dependency" : "dependencies")" : ""
+        return section("\(count) alert\(count == 1 ? "" : "s")\(across)", "shield.lefthalf.filled", repo.alerts.isSerious ? .red : .rlWarning) {
             ForEach(Array(packages.prefix(5).enumerated()), id: \.element.name) { offset, package in
                 if offset > 0 { Divider() }
                 HStack(alignment: .top, spacing: 10) {
@@ -421,9 +512,10 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: package.count > 1 ? "\(package.name) · \(package.count) alerts" : package.name)
                             .fontWeight(.semibold)
+                        Text(verbatim: package.fixNote)
+                            .font(.callout).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
                         Text(verbatim: package.summary).foregroundStyle(.secondary)
-                        Text(verbatim: package.fixedIn.map { "Fix: update to \($0)" } ?? "No fixed version for every alert")
-                            .font(.caption).foregroundStyle(package.fixedIn == nil ? Color.secondary : Color.rlGood)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -459,7 +551,6 @@ struct DashboardView: View {
                         Image(systemName: state.symbol).foregroundStyle(state.color).frame(width: 18)
                             .accessibilityLabel(state.label)
                         if let url = check.url { Link(check.name, destination: url) } else { Text(check.name) }
-                        Spacer()
                         ignoreButton(repo, check)
                     }
                 }
@@ -470,7 +561,7 @@ struct DashboardView: View {
             }
             .padding(.top, 8)
         }
-        .padding(14)
+        .padding(16)
         .card()
     }
 
@@ -493,9 +584,9 @@ struct DashboardView: View {
                 Image(systemName: symbol).foregroundStyle(color)
             }
             .font(.headline).accessibilityAddTraits(.isHeader)
-            content()
+            content().labeledContentStyle(DetailRow())
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
     }
@@ -512,7 +603,8 @@ struct DashboardView: View {
         case .failing:
             "\(repo.defaultBranch) is failing" + (repo.failingSince.map { " since \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
         case .running: "\(repo.defaultBranch) is running"
-        case .none: "No checks count on \(repo.defaultBranch)"
+        case .none: repo.checkRuns.isEmpty
+            ? "No checks reported on \(repo.defaultBranch)" : "No pass or fail result on \(repo.defaultBranch)"
         }
     }
 
@@ -536,19 +628,6 @@ struct DashboardView: View {
         case .healthy: "Healthy"
         case .all: "All Repositories"
         case .muted: "Muted"
-        }
-    }
-
-    private func color(_ filter: RepoFilter) -> Color {
-        switch filter {
-        case .inbox: .rlAccent
-        case .broken: .red
-        case .dependencyUpdates: .purple
-        case .withPullRequests: .blue
-        case .releases: .indigo
-        case .healthy: .rlGood
-        case .all: .teal
-        case .muted: .gray
         }
     }
 
@@ -576,5 +655,53 @@ struct DashboardView: View {
         case .alertsUnknown: ("questionmark.circle", .secondary, "Passing, alerts unknown")
         case .noChecks: ("minus.circle", .secondary, "No checks")
         }
+    }
+}
+
+/// Names in one column, values in the next, so they can be read down.
+private struct DetailRow: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            configuration.label.foregroundStyle(.secondary).frame(width: 150, alignment: .leading)
+            configuration.content
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// An AppKit field, so ⌘F can put the cursor in it on macOS 14.
+private struct SearchField: NSViewRepresentable {
+    @Binding var text: String
+    let requests: Int
+    let prompt: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        // The tall rounded box the App Store has.
+        field.controlSize = .large
+        field.sendsSearchStringImmediately = true
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.changed)
+        context.coordinator.requests = requests
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = $text
+        field.placeholderString = prompt
+        if context.coordinator.requests != requests {
+            context.coordinator.requests = requests
+            DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+        }
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    @MainActor final class Coordinator: NSObject {
+        var text: Binding<String>
+        var requests = 0
+        init(text: Binding<String>) { self.text = text }
+        @objc func changed(_ field: NSSearchField) { text.wrappedValue = field.stringValue }
     }
 }

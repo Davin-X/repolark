@@ -19,8 +19,11 @@ extension Color {
     static let rlAccent = Color(nsColor: .themed(light: 0xC2461F, dark: 0xFF8552))
     /// Text on an accent fill.
     static let rlOnAccent = Color(nsColor: .themed(light: 0xFFFFFF, dark: 0x2A0E04))
-    static let rlBackground = Color(nsColor: .themed(light: 0xF4F6F7, dark: 0x11181B))
-    static let rlSurface = Color(nsColor: .themed(light: 0xFFFFFF, dark: 0x1B2428))
+    static let rlBackground = Color(nsColor: .windowBackgroundColor)
+    /// A step lighter than the window, so cards sit on it rather than sink into it.
+    static let rlSurface = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.055) : .white
+    })
     static let rlGood = Color(nsColor: .themed(light: 0x128A5B, dark: 0x34D399))
     /// Yellow, not orange, so a warning is never mistaken for the accent.
     static let rlWarning = Color(nsColor: .themed(light: 0xB27B00, dark: 0xF5C542))
@@ -40,28 +43,32 @@ struct IconTile: View {
     let symbol: String
     let color: Color
     var size: CGFloat = 30
-    /// White on solid colour, for the sidebar.
-    var isSolid = false
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: size * 0.48, weight: .semibold))
-            .foregroundStyle(isSolid ? Color.white : color)
+            .foregroundStyle(color)
             .frame(width: size, height: size)
-            .background(isSolid ? color : color.opacity(0.16),
+            .background(color.opacity(0.16),
                         in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
     }
 }
 
 /// The system's prominent style draws white text, which is hard to read on the light coral of dark mode.
 struct AccentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    /// Grey, for the button beside the main one: same size and corners.
+    var isQuiet = false
+
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         configuration.label
             .fontWeight(.semibold)
-            .foregroundStyle(Color.rlOnAccent)
+            .foregroundStyle(isQuiet ? Color.primary : Color.rlOnAccent)
             .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.rlAccent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .padding(.vertical, 6)
+            .background(isQuiet ? Color.primary.opacity(0.1) : Color.rlAccent, in: shape)
+            .contentShape(.focusEffect, shape)
+            .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.8 : 1)
     }
 }
