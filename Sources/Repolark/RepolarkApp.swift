@@ -67,6 +67,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .keyboardShortcut("f")
                 Button("Refresh") { Task { await account.refresh() } }.keyboardShortcut("r")
             }
+            // The only way to switch tabs while the sidebar is hidden.
+            CommandMenu("Go") {
+                ForEach(Array(RepoFilter.allCases.enumerated()), id: \.offset) { index, filter in
+                    Button(DashboardView.title(filter)) { dashboard.filter = filter }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+            }
         }
         Settings {
             SettingsView(account: account)

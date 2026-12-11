@@ -41,7 +41,7 @@ struct DashboardView: View {
             List(RepoFilter.allCases, id: \.self, selection: $dashboard.filter) { filter in
                 let count = count(filter)
                 Label {
-                    Text(title(filter))
+                    Text(Self.title(filter))
                 } icon: {
                     // Colour only where it means a state.
                     Image(systemName: symbol(filter))
@@ -85,7 +85,7 @@ struct DashboardView: View {
             .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
-            .navigationTitle(title(filter))
+            .navigationTitle(Self.title(filter))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
@@ -647,7 +647,7 @@ struct DashboardView: View {
         }
     }
 
-    private func title(_ filter: RepoFilter) -> String {
+    static func title(_ filter: RepoFilter) -> String {
         switch filter {
         case .inbox: "Inbox"
         case .broken: "Broken"
