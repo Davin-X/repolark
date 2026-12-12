@@ -11,6 +11,22 @@ import SwiftUI
     var expanded: Set<String> = []
     /// Goes up each time ⌘F asks for the search box.
     var searchRequests = 0
+
+    /// Goes to one item. A search left over from before must not hide it.
+    func show(_ item: String?, in filter: RepoFilter) {
+        self.filter = filter
+        search = ""
+        selection = item
+    }
+
+    /// The repository's inbox item, or else the repository in a list that has it.
+    func show(_ change: Change, in visible: Snapshot?) {
+        if let row = visible.flatMap({ RepolarkCore.Menu($0).inbox.first { $0.repo == change.repo } }) {
+            show(row.id, in: .inbox)
+        } else {
+            show(change.repo, in: change.kind == .release || change.kind == .downloads ? .releases : .all)
+        }
+    }
 }
 
 /// One line of the middle column: an inbox item or a repository.
@@ -129,15 +145,7 @@ struct DashboardView: View {
     private var isAllClear: Bool { account.visible.map { RepolarkCore.Menu($0).isAllClear } ?? false }
 
     private var sinceCard: some View {
-        SinceCard(changes: account.changes) { change in
-            dashboard.search = ""
-            if let row = account.visible.flatMap({ RepolarkCore.Menu($0).inbox.first { $0.repo == change.repo } }) {
-                dashboard.selection = row.id
-            } else {
-                dashboard.filter = change.kind == .release || change.kind == .downloads ? .releases : .all
-                dashboard.selection = change.repo
-            }
-        }
+        SinceCard(changes: account.changes) { dashboard.show($0, in: account.visible) }
     }
 
     // MARK: Middle column

@@ -3,9 +3,9 @@ import SwiftUI
 
 struct MenuView: View {
     let account: Account
+    let dashboard: Dashboard
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -29,13 +29,7 @@ struct MenuView: View {
                 SignInView(account: account)
             }
             Divider()
-            Button {
-                // "Keep in Menu Bar" hid the Dock icon; bring it back first, or the window opens behind other apps.
-                NSApp.setActivationPolicy(.regular)
-                openWindow(id: "dashboard")
-                // A menu bar app is not in front on its own.
-                NSApp.activate(ignoringOtherApps: true)
-            } label: {
+            Button(action: openDashboard) {
                 Text("Open Dashboard").frame(maxWidth: .infinity)
             }
             .keyboardShortcut("d")
@@ -52,6 +46,14 @@ struct MenuView: View {
             account.checkLoginItem()
             account.refreshIfStale()
         }
+    }
+
+    private func openDashboard() {
+        // "Keep in Menu Bar" hid the Dock icon; bring it back first, or the window opens behind other apps.
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: "dashboard")
+        // A menu bar app is not in front on its own.
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Who you are on the left, the app's controls on the right, in every state.
@@ -107,7 +109,8 @@ struct MenuView: View {
         }
         if !account.changes.isEmpty {
             SinceCard(changes: account.changes) { change in
-                if let repo = snapshot.repos.first(where: { $0.id == change.repo }) { openURL(repo.url) }
+                dashboard.show(change, in: account.visible)
+                openDashboard()
             }
         }
         // Old data must not claim all is well.
@@ -118,7 +121,10 @@ struct MenuView: View {
         if menu.dependencyUpdates > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 header("Dependency updates")
-                Link(destination: updatesPage(snapshot)) {
+                Button {
+                    dashboard.show(nil, in: .dependencyUpdates)
+                    openDashboard()
+                } label: {
                     card(("shippingbox.fill", .secondary, "Dependency updates"), Text("^[\(menu.dependencyUpdates) update](inflect: true)"),
                          "\(menu.updatesReady) ready to merge · \(menu.stuckUpdates.count) failing")
                 }
@@ -154,7 +160,10 @@ struct MenuView: View {
     }
 
     private func link(_ row: Row) -> some View {
-        Link(destination: row.url) {
+        Button {
+            dashboard.show(row.id, in: .inbox)
+            openDashboard()
+        } label: {
             card(row.look, Text(verbatim: row.title), row.note)
         }
         .buttonStyle(.plain)
@@ -181,15 +190,6 @@ struct MenuView: View {
         .padding(8)
         .card()
         .contentShape(.rect)
-    }
-
-    private func updatesPage(_ snapshot: Snapshot) -> URL {
-        // Several user: terms mean any of them, so organization repositories are included.
-        let owners = Set(snapshot.repos.compactMap { $0.id.split(separator: "/").first }).union([Substring(snapshot.account)])
-        let anyOwner = owners.sorted().map { "user:\($0)" }.joined(separator: " ")
-        var page = URLComponents(string: "https://github.com/pulls")!
-        page.queryItems = [URLQueryItem(name: "q", value: "is:open is:pr \(anyOwner) author:app/dependabot author:app/renovate")]
-        return page.url!
     }
 }
 
