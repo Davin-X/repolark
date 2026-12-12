@@ -2,7 +2,7 @@
 
 A Mac menu bar app that tells you first when something in your repositories needs you: a broken main branch, a serious security alert, a review request.
 
-**Status: early.** Sign in with GitHub from the menu bar. It notifies you when something newly breaks, and says so when checks are red only because a GitHub billing block kept them from running; right-click a repository to mute it. Click anything in the menu to see it in the dashboard. Open Dashboard shows an inbox and every repository with its checks, alerts and pull requests; press Return to open one on GitHub, or ignore a check that should not turn a repository red. Settings (⌘,) has Appearance, Open at Login, muted repositories, ignored checks and Sign Out.
+**Status: early.** Sign in with GitHub from the menu bar. It notifies you when something newly breaks, and says so when checks are red only because a GitHub billing block kept them from running; right-click a repository to mute it. Click anything in the menu to see it in the dashboard. For a failed GitHub Actions run, the details show the log lines leading to the error, once you allow the GitHub App to read Actions. Open Dashboard shows an inbox and every repository with its checks, alerts and pull requests; press Return to open one on GitHub, or ignore a check that should not turn a repository red. Settings (⌘,) has Appearance, Open at Login, muted repositories, ignored checks and Sign Out.
 
 ## Try it
 

@@ -155,6 +155,42 @@ final class GitHubTests: XCTestCase {
         XCTAssertTrue(snapshot.repos[0].isBillingBlocked)
     }
 
+    /// Lines from a real failed job: the clean-up after the error must not push the failure out.
+    func testALogIsCutAtItsErrorNotAtItsEnd() {
+        let log = """
+        2026-09-27T08:15:08.7276476Z ##[group]Run bash scripts/audit_repo.sh
+        2026-09-27T08:15:08.7276829Z \u{1B}[36;1mbash scripts/audit_repo.sh\u{1B}[0m
+        2026-09-27T08:15:08.7346497Z ##[endgroup]
+        2026-09-27T08:15:08.7691561Z FAIL  default branch is 'main' (got 'HEAD')
+        2026-09-27T08:15:08.7692065Z 8 passed, 1 failed
+        2026-09-27T08:15:08.7706971Z ##[error]Process completed with exit code 1.
+        2026-09-27T08:15:08.7868447Z Post job cleanup.
+        2026-09-27T08:15:08.9931894Z Cleaning up orphan processes
+        """
+        XCTAssertEqual(GitHub.logTail(log.replacingOccurrences(of: "\n", with: "\r\n")), """
+        FAIL  default branch is 'main' (got 'HEAD')
+        8 passed, 1 failed
+        Process completed with exit code 1.
+        """)
+        XCTAssertEqual(GitHub.logTail(""), "")
+    }
+
+    func testOnlyAnActionsJobOfThatRepositoryHasALog() {
+        let job = URL(string: "https://github.com/me/a/actions/runs/1/job/2")
+        XCTAssertEqual(GitHub.jobID(job, repo: "me/a"), 2)
+        XCTAssertNil(GitHub.jobID(job, repo: "me/b"))
+        XCTAssertNil(GitHub.jobID(URL(string: "https://ci.example.com/me/a/actions/runs/1/job/2"), repo: "me/a"))
+    }
+
+    func testTheTokenIsNotSentToTheLogsStorageHost() async {
+        var redirect = URLRequest(url: URL(string: "https://storage.example.com/log")!)
+        redirect.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+        let task = URLSession.shared.dataTask(with: redirect)
+        let sent = await GitHub.DropAuthorization().urlSession(.shared, task: task, willPerformHTTPRedirection: HTTPURLResponse(),
+                                                              newRequest: redirect)
+        XCTAssertNil(sent?.value(forHTTPHeaderField: "Authorization"))
+    }
+
     func testAPreReleaseOnlyRepositoryStillHasARelease() throws {
         let beta = #""newest":{"nodes":[{"tagName":"v1-beta","url":"https://github.com/me/a","isPrerelease":true}]},"#
         let json = repo().replacingOccurrences(of: #""pullRequests":{"#, with: beta + #""pullRequests":{"totalCount":25,"#)

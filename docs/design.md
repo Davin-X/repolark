@@ -53,7 +53,7 @@ A working prototype already does everything marked MVP, for GitHub only.
 | Alerts unknown | Checks pass, but alerts could not be read |
 | No checks | The repo has no CI |
 
-A branch that is red only because GitHub would not run its checks (failed payment or spending limit) stays Broken, but is shown and announced once per owner as a billing problem, not as broken code.
+A branch that is red only because GitHub would not run its checks (failed payment or spending limit) stays Broken, but is shown and announced once per owner as a billing problem, not as broken code. For a failed Actions job, the details show the last lines before its error (read access to Actions); logs stay in memory only.
 
 State is never shown by color alone: each one has a symbol and a word.
 
