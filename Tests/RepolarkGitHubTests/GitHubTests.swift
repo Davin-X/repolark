@@ -91,6 +91,30 @@ final class GitHubTests: XCTestCase {
         XCTAssertEqual(found.checks, .failing)
     }
 
+    func testPullRequestDetails() throws {
+        let pr = #"{"number":8,"url":"https://github.com/me/a/pull/8","mergeable":"MERGEABLE","reviewDecision":"APPROVED","#
+            + #""isDraft":true,"updatedAt":"2026-12-11T10:00:00Z","headRefName":"feat","baseRefName":"main","#
+            + #""author":{"login":"me"},"repository":{"nameWithOwner":"me/a"},"#
+            + #""commits":{"nodes":[]}}"#
+        let found = try GitHub.parseRepos(page(repo(state: "SUCCESS", pullRequests: pr), next: false)).repos[0].pullRequests[0]
+        XCTAssertTrue(found.isDraft)
+        XCTAssertTrue(found.isApproved)
+        XCTAssertEqual(found.updated, Date(timeIntervalSince1970: 1_796_983_200))
+        XCTAssertEqual([found.branch, found.base], ["feat", "main"])
+    }
+
+    func testRepositoryField() throws {
+        XCTAssertEqual(try GitHub.repositoryField("me/a"), #"repository(owner: "me", name: "a")"#)
+        XCTAssertEqual(try GitHub.repositoryField(#"me/a"b"#), #"repository(owner: "me", name: "a\"b")"#)
+        XCTAssertThrowsError(try GitHub.repositoryField("me"))
+    }
+
+    func testChangeSize() throws {
+        let data = #"{"data":{"repository":{"pullRequest":{"additions":12,"deletions":3,"changedFiles":2}}}}"#
+        XCTAssertEqual(try GitHub.parseChangeSize(Data(data.utf8)), ChangeSize(additions: 12, deletions: 3, files: 2))
+        XCTAssertThrowsError(try GitHub.parseChangeSize(Data(#"{"data":{"repository":null},"errors":[{"message":"no"}]}"#.utf8)))
+    }
+
     func testInbox() {
         let search = #"{"issueCount":31,"nodes":[]}"#
         let data = #"{"reviews":\#(search),"elsewhere":\#(search)}"#

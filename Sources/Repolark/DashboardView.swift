@@ -7,6 +7,8 @@ import SwiftUI
     var filter: RepoFilter? = .inbox
     var selection: String?
     var search = ""
+    /// Repositories whose pull requests are all shown, not only the first few.
+    var expanded: Set<String> = []
     /// Goes up each time ⌘F asks for the search box.
     var searchRequests = 0
 }
@@ -113,7 +115,8 @@ struct DashboardView: View {
                 ToolbarItem(placement: .primaryAction) { Spacer() }
                 ToolbarItem(placement: .primaryAction) {
                     SearchField(text: $dashboard.search, requests: dashboard.searchRequests,
-                                prompt: filter == .inbox ? "Search inbox" : "Search repositories")
+                                prompt: filter == .inbox ? "Search inbox"
+                                    : filter == .withPullRequests || filter == .dependencyUpdates ? "Search PRs" : "Search repositories")
                         .frame(width: 170)
                 }
             }
@@ -151,6 +154,15 @@ struct DashboardView: View {
                                  symbol: look.symbol, color: look.color, label: look.label, row: row)
                 }
         }
+        if filter == .withPullRequests || filter == .dependencyUpdates {
+            return pullRequestRepos(filter).flatMap(\.pullRequests).map { pr in
+                let state = look(Check(name: "", state: pr.checks))
+                let note = [pr.author.isEmpty ? nil : "by \(pr.author)",
+                            pr.isDraft ? "draft" : nil, pr.trouble].compactMap { $0 }.joined(separator: " · ")
+                return Entry(id: pr.url.absoluteString, repo: pr.repo, url: pr.url, title: name(pr), note: note,
+                             symbol: state.symbol, color: state.color, label: "Checks: \(state.label)")
+            }
+        }
         var repos = snapshot.repos(filter, muted: account.muted, matching: dashboard.search)
         // Newest release first.
         if filter == .releases {
@@ -161,14 +173,8 @@ struct DashboardView: View {
             let muted = account.muted.contains(repo.id) ? " · muted" : ""
             var note = state.label
             let isSecurity = repo.checks != .failing && repo.alerts.count > 0
-                && ![.releases, .withPullRequests, .dependencyUpdates].contains(filter)
+                && filter != .releases
             if isSecurity { note = repo.alerts.summary }
-            if filter == .withPullRequests || filter == .dependencyUpdates {
-                let pulls = repo.pullRequests.filter { filter == .withPullRequests || $0.isDependencyUpdate }
-                if let first = pulls.first {
-                    note = name(first) + (pulls.count > 1 ? " +\(pulls.count - 1) more" : "")
-                }
-            }
             if filter == .releases, let latest = repo.latestRelease {
                 note = latest.tag + (latest.date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")
                 if let week = account.downloadLog[repo.id]?.gained(days: 7), week.total > 0 { note += " · +\(week.total) this week" }
@@ -178,7 +184,15 @@ struct DashboardView: View {
         }
     }
 
+    private func pullRequestRepos(_ filter: RepoFilter) -> [Repo] {
+        account.snapshot?.pullRequestRepos(filter, muted: account.muted, matching: dashboard.search) ?? []
+    }
+
     private func count(_ filter: RepoFilter) -> Int {
+        if filter == .withPullRequests || filter == .dependencyUpdates {
+            // Like the other counts, whatever you search for.
+            return (account.snapshot?.pullRequestRepos(filter, muted: account.muted) ?? []).reduce(0) { $0 + $1.pullRequests.count + $1.unlistedPullRequests }
+        }
         if filter == .inbox { return account.visible.map { RepolarkCore.Menu($0).inbox.count } ?? 0 }
         return account.snapshot?.repos(filter, muted: account.muted).count ?? 0
     }
@@ -207,23 +221,13 @@ struct DashboardView: View {
                     if !shared.isEmpty {
                         sharedCard(shared).padding(.bottom, 6).listRowSeparator(.hidden).selectionDisabled()
                     }
-                    ForEach(entries) { entry in
-                        HStack(spacing: 10) {
-                            IconTile(symbol: entry.symbol, color: entry.color)
-                                .accessibilityLabel(entry.label)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.title).fontWeight(.semibold)
-                                Text(entry.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            }
+                    if filter == .withPullRequests || filter == .dependencyUpdates {
+                        let rows = Dictionary(grouping: entries, by: \.repo)
+                        ForEach(pullRequestRepos(filter), id: \.id) { repo in
+                            pullRequestSection(repo, rows[repo.id] ?? [], selected: selected)
                         }
-                        .padding(.vertical, 5)
-                        .padding(.leading, 6)
-                        // Stays visible when the grey system highlight fades with focus elsewhere.
-                        .overlay(alignment: .leading) {
-                            if entry.id == selected { Capsule().fill(Color.rlAccent).frame(width: 3).padding(.vertical, 6) }
-                        }
-                        .accessibilityElement(children: .combine)
-                        .listRowSeparator(.hidden)
+                    } else {
+                        ForEach(entries) { line($0, selected: selected) }
                     }
                 }
                 // The primary action is Return or a double click.
@@ -243,6 +247,55 @@ struct DashboardView: View {
                     .buttonStyle(.link).font(.callout).padding(8)
             }
         }
+    }
+
+    private func pullRequestSection(_ repo: Repo, _ pulls: [Entry], selected: String?) -> some View {
+        let limit = 5
+        // The open one must not vanish when newer activity pushes it down.
+        let isOpenBelow = pulls.dropFirst(limit).contains { $0.id == selected }
+        let isCut = pulls.count > limit && dashboard.search.isEmpty && !dashboard.expanded.contains(repo.id) && !isOpenBelow
+        let total = pulls.count + repo.unlistedPullRequests
+        // Plain rows: a section header sticks to the top on a dark band, so the first name would look unlike the rest.
+        return Group {
+            HStack {
+                Text(verbatim: repo.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("\(total)").foregroundStyle(.secondary)
+                    .accessibilityLabel("\(total) pull \(total == 1 ? "request" : "requests")")
+            }
+            .padding(.top, 10).padding(.horizontal, 6).listRowSeparator(.hidden).selectionDisabled()
+            // Stays open when you then pick one higher up.
+            .onChange(of: isOpenBelow, initial: true) { _, isBelow in
+                if isBelow { dashboard.expanded.insert(repo.id) }
+            }
+            ForEach(isCut ? Array(pulls.prefix(limit)) : pulls) { line($0, selected: selected) }
+            if isCut {
+                Button("Show \(pulls.count - limit) more") { dashboard.expanded.insert(repo.id) }
+                    .buttonStyle(.link).font(.callout).padding(.leading, 6).listRowSeparator(.hidden).selectionDisabled()
+            } else if repo.unlistedPullRequests > 0 {
+                Link("\(repo.unlistedPullRequests) more on GitHub ↗", destination: repo.url.appending(path: "pulls"))
+                    .font(.callout).padding(.leading, 6).listRowSeparator(.hidden).selectionDisabled()
+            }
+        }
+    }
+
+    private func line(_ entry: Entry, selected: String?) -> some View {
+        HStack(spacing: 10) {
+            IconTile(symbol: entry.symbol, color: entry.color)
+                .accessibilityLabel(entry.label)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title).fontWeight(.semibold)
+                Text(entry.note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .padding(.vertical, 5)
+        .padding(.leading, 6)
+        // Stays visible when the grey system highlight fades with focus elsewhere.
+        .overlay(alignment: .leading) {
+            if entry.id == selected { Capsule().fill(Color.rlAccent).frame(width: 3).padding(.vertical, 6) }
+        }
+        .accessibilityElement(children: .combine)
+        .listRowSeparator(.hidden)
     }
 
     private var sharedPackages: [SharedPackage] {
@@ -334,12 +387,10 @@ struct DashboardView: View {
                        action: repo.flatMap(mainAction))
                 if let repo {
                     // What is wrong comes first; what is fine stays small.
-                    let pullsFirst = dashboard.filter == .withPullRequests || dashboard.filter == .dependencyUpdates
                     if dashboard.filter == .releases { releases(repo) }
-                    if pullsFirst { pullRequests(repo) }
                     if !repo.failedChecks.isEmpty { failures(repo) }
                     if repo.alerts.count > 0 { alerts(repo) }
-                    if !pullsFirst { pullRequests(repo) }
+                    pullRequests(repo)
                     if dashboard.filter != .releases && repo.latestRelease != nil { releases(repo) }
                     if repo.checkRuns.count > repo.failedChecks.count { otherChecks(repo) }
                     section("Details", "info.circle", .secondary) {
@@ -370,8 +421,10 @@ struct DashboardView: View {
     private func detail(_ entry: Entry, _ pr: PullRequest) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                let by = pr.author.isEmpty ? "" : " by \(pr.author)"
+                let when = pr.updated.map { " · updated \($0.formatted(.relative(presentation: .named)))" } ?? ""
                 header(entry, title: pr.title.isEmpty ? pr.label : pr.title,
-                       subtitle: "\(pr.repo) #\(String(pr.number))\(pr.author.isEmpty ? "" : " by \(pr.author)")")
+                       subtitle: "\(pr.repo) #\(String(pr.number))\(by)\(when)")
                 section("Status", "info.circle", .secondary) {
                     let state = look(Check(name: "", state: pr.checks))
                     Label {
@@ -379,15 +432,31 @@ struct DashboardView: View {
                     } icon: {
                         Image(systemName: state.symbol).foregroundStyle(state.color)
                     }
-                    if pr.hasConflicts { Text("Has merge conflicts") }
+                    if pr.isDraft { Text("Draft: not ready for review") }
+                    if pr.isApproved { Text("Approved") }
                     if pr.changesRequested { Text("Changes requested") }
-                    Text(entry.note).font(.caption).foregroundStyle(.secondary)
+                    if pr.hasConflicts { Text("Has merge conflicts") }
+                    if pr.isDependencyUpdate { Text("Dependency update").foregroundStyle(.secondary) }
+                    Link("View checks ↗", destination: pr.url.appending(path: "checks"))
+                    // Why an inbox item is there, such as a review request.
+                    if entry.row != nil { Text(entry.note).font(.caption).foregroundStyle(.secondary) }
+                }
+                let size = account.changeSizes[pr.url]
+                if size != nil || !pr.branch.isEmpty {
+                    section("Change", "plusminus", .secondary) {
+                        if let size {
+                            Text("\(size.files) \(size.files == 1 ? "file" : "files") · +\(size.additions) −\(size.deletions)")
+                        }
+                        if !pr.branch.isEmpty { Text(verbatim: "\(pr.branch) → \(pr.base)").font(.callout.monospaced()) }
+                    }
                 }
             }
             .frame(maxWidth: 760, alignment: .leading)
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Again after an update, which may have changed the size.
+        .task(id: "\(pr.url) \(pr.updated?.description ?? "")") { await account.loadChangeSize(pr) }
     }
 
     private func subtitle(_ repo: Repo) -> String {
@@ -396,10 +465,10 @@ struct DashboardView: View {
         return repo.checks == .none ? repo.alerts.summary : "\(repo.alerts.summary) · \(status(repo))"
     }
 
-    /// Straight to what is wrong, unless you came to look at releases or pull requests.
+    /// Straight to what is wrong, unless you came to look at releases.
     private func mainAction(_ repo: Repo) -> (title: String, url: URL)? {
         switch dashboard.filter {
-        case .releases, .withPullRequests, .dependencyUpdates: nil
+        case .releases: nil
         default:
             if repo.checks == .failing {
                 ("View failing check", repo.failedChecks.compactMap(\.url).first ?? repo.url.appending(path: "actions"))
@@ -456,10 +525,9 @@ struct DashboardView: View {
     }
 
     @ViewBuilder private func pullRequests(_ repo: Repo) -> some View {
-        let shown = dashboard.filter == .dependencyUpdates ? repo.pullRequests.filter(\.isDependencyUpdate) : repo.pullRequests
-        if !shown.isEmpty {
+        if !repo.pullRequests.isEmpty {
             section("Pull requests", "arrow.triangle.pull", .secondary) {
-                ForEach(shown, id: \.url) { pr in
+                ForEach(repo.pullRequests, id: \.url) { pr in
                     let state = look(Check(name: "", state: pr.checks))
                     Link(destination: pr.url) {
                         HStack(spacing: 8) {
