@@ -355,15 +355,20 @@ public struct RateLimit: Sendable {
     public func isLow(now: Date = Date()) -> Bool { remaining < 1000 && reset > now }
 }
 
+public let refreshChoices = [1, 5, 15]
+
 /// Seconds until the next refresh: sooner while something is building, later when the allowance runs low.
-public func refreshDelay(_ repos: [Repo], limit: RateLimit?, now: Date = Date()) -> TimeInterval {
+public func refreshDelay(_ repos: [Repo], limit: RateLimit?, minutes: Int = 5, now: Date = Date()) -> TimeInterval {
+    // A missing or hand-edited setting must not mean "no wait".
+    let interval = TimeInterval(refreshChoices.contains(minutes) ? minutes : 5) * 60
     // A build that never finishes must not keep us hurrying all day.
     let building = repos.contains {
         $0.checks == .running && now.timeIntervalSince($0.lastCommitDate ?? now) < 3600
     }
-    guard let limit, limit.isLow(now: now) else { return building ? 60 : 300 }
-    // Nearly nothing left: wait until it fills up.
-    return limit.remaining < 200 ? max(300, limit.reset.timeIntervalSince(now) + 5) : 300
+    guard let limit, limit.isLow(now: now) else { return building ? 60 : interval }
+    // A short interval must not drain what is left. Nearly nothing left: wait until it fills up.
+    let slow = max(300, interval)
+    return limit.remaining < 200 ? max(slow, limit.reset.timeIntervalSince(now) + 5) : slow
 }
 
 /// The overview's breakdown of repositories.

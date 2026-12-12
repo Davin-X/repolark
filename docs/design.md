@@ -87,7 +87,7 @@ Native SwiftUI, macOS 14 or later.
 - Rules know nothing about any service. They are plain functions with tests.
 - Each provider says what it can report. **Alerts are one of: a list, none, or unavailable.** "Unavailable" is displayed as such and never counts as zero.
 - Tokens live in the Keychain. Cached data stays on the Mac.
-- Refresh every 5 minutes, every minute while something is running. Respect each service's rate limits.
+- Refresh every 5 minutes (1 or 15 in Settings), every minute while something is running. Respect each service's rate limits.
 - If a refresh fails, keep the last data and say how old it is.
 
 ## 6. Integrations

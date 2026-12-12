@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let account: Account
     @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage("refreshMinutes") private var refreshMinutes = 5
 
     var body: some View {
         Form {
@@ -13,6 +14,11 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: appearance) { appearance.apply() }
+                Picker("Refresh every", selection: $refreshMinutes) {
+                    ForEach(refreshChoices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
+                }
+                .onChange(of: refreshMinutes) { account.refreshIntervalChanged() }
+                Text("While a build is running, it checks every minute.").font(.caption).foregroundStyle(.secondary)
                 Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
                 if account.notificationsOff {
                     Text("Notifications are off. Turn them on in System Settings.").foregroundStyle(.secondary)
