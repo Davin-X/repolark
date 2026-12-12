@@ -15,7 +15,8 @@ public enum GitHub {
 
     public struct Failure: LocalizedError {
         public let errorDescription: String?
-        init(_ message: String) { errorDescription = message }
+        var status: Int?
+        init(_ message: String, status: Int? = nil) { (errorDescription, self.status) = (message, status) }
     }
 
     /// The token no longer works; only signing in again helps.
@@ -105,8 +106,8 @@ public enum GitHub {
         return try await send(request)
     }
 
-    private static func send(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.data(for: request)
+    private static func send(_ request: URLRequest, delegate: URLSessionTaskDelegate? = nil) async throws -> Data {
+        let (data, response) = try await session.data(for: request, delegate: delegate)
         let http = response as? HTTPURLResponse
         if let remaining = http?.value(forHTTPHeaderField: "x-ratelimit-remaining").flatMap(Int.init),
            let reset = http?.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init) {
@@ -114,7 +115,7 @@ public enum GitHub {
         }
         let status = http?.statusCode ?? 0
         if status == 401 { throw SignedOut() }
-        guard status == 200 else { throw Failure("GitHub answered with error \(status).") }
+        guard status == 200 else { throw Failure("GitHub answered with error \(status).", status: status) }
         return data
     }
 
@@ -192,6 +193,68 @@ public enum GitHub {
             let useful = errors.filter { !$0.hasPrefix("Process completed with exit code") }
             reasons[id] = FailureReason(step: step, messages: Array((useful.isEmpty ? errors : useful).prefix(3)))
         }
+    }
+
+    // MARK: Logs
+
+    public enum JobLog: Sendable, Equatable {
+        case text(String)
+        /// The GitHub App may not read Actions yet.
+        case needsPermission
+        /// GitHub deletes old logs.
+        case gone
+    }
+
+    /// The log of an Actions job. nil when the check is not one, or GitHub could not be asked.
+    public static func log(_ check: Check, repo: String, token: Token) async -> JobLog? {
+        guard let job = jobID(check.url, repo: repo) else { return nil }
+        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/actions/jobs/\(job)/logs")!)
+        request.setValue("Bearer \(token.access)", forHTTPHeaderField: "Authorization")
+        do {
+            // shortcut: the whole log is downloaded to show its end; stream it if logs of many MB are slow.
+            return .text(logTail(String(decoding: try await send(request, delegate: DropAuthorization()), as: UTF8.self)))
+        } catch let failure as Failure where failure.status == 403 {
+            // A used-up rate limit is also a 403.
+            return rateLimit.withLock { $0?.remaining } == 0 ? nil : .needsPermission
+        } catch let failure as Failure where failure.status == 404 || failure.status == 410 {
+            return .gone
+        } catch {
+            return nil
+        }
+    }
+
+    /// From ".../owner/name/actions/runs/1/job/2"; other CI services link elsewhere.
+    static func jobID(_ url: URL?, repo: String) -> Int? {
+        guard let url, url.host() == "github.com" else { return nil }
+        let parts = url.path().split(separator: "/")
+        guard parts.count == 7, "\(parts[0])/\(parts[1])" == repo, parts[2] == "actions", parts[5] == "job" else { return nil }
+        return Int(parts[6])
+    }
+
+    /// GitHub sends the log from a storage host, which must never see the token.
+    final class DropAuthorization: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            request.url.map { URLRequest(url: $0) }
+        }
+    }
+
+    /// The lines up to the last error. The end of a log is only clean-up.
+    static func logTail(_ log: String, limit: Int = 30) -> String {
+        var inCommand = false
+        let lines = log.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).compactMap { raw -> String? in
+            // Each line starts with a timestamp.
+            var line = raw.drop { $0 != " " }.dropFirst()
+            if !(raw.dropFirst().first?.isNumber ?? false) { line = raw }
+            // A step opens with its command and environment, which say nothing about the failure.
+            if line.hasPrefix("##[group]Run ") { inCommand = true }
+            if line.hasPrefix("##[endgroup]") { inCommand = false; return nil }
+            return inCommand ? nil : String(line)
+        }
+        let end = lines.lastIndex { $0.hasPrefix("##[error]") } ?? lines.lastIndex { !$0.isEmpty } ?? -1
+        return lines.prefix(end + 1).suffix(limit).map {
+            $0.replacing(/\u{1B}\[[0-9;]*[A-Za-z]|##\[[a-z]+\]/, with: "").prefix(300).description
+        }.joined(separator: "\n")
     }
 
     /// `repository(…)` for "owner/name".

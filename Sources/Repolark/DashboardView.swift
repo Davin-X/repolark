@@ -1,5 +1,6 @@
 import Observation
 import RepolarkCore
+import RepolarkGitHub
 import SwiftUI
 
 /// What you picked in the dashboard. Kept by the app, so it survives closing the window.
@@ -580,8 +581,25 @@ struct DashboardView: View {
                                 .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
                         }
                     }
+                    if let log = check.id.flatMap({ account.logs[$0] }) { logView(log) }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func logView(_ log: GitHub.JobLog) -> some View {
+        switch log {
+        case .text(let text):
+            Text("Last lines before the error").font(.caption).foregroundStyle(.secondary)
+            Text(verbatim: text)
+                .font(.caption.monospaced()).textSelection(.enabled)
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+        case .needsPermission:
+            Text("To see the log here, allow Repolark to read Actions on GitHub.").font(.callout).foregroundStyle(.secondary)
+            Link("Review access ↗", destination: URL(string: "https://github.com/settings/installations")!)
+        case .gone:
+            Text("GitHub no longer has this log.").font(.callout).foregroundStyle(.secondary)
         }
     }
 

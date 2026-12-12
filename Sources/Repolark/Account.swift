@@ -26,6 +26,8 @@ import ServiceManagement
     private var lookingSince: Date?
     /// By check id. A finished run never changes, so each is asked once.
     private(set) var reasons: [String: FailureReason] = [:] { didSet { update() } }
+    /// By check id, kept only while the app runs.
+    private(set) var logs: [String: GitHub.JobLog] = [:]
     /// By pull request address.
     private(set) var changeSizes: [URL: ChangeSize] = [:]
     private(set) var problem: String?
@@ -78,6 +80,7 @@ import ServiceManagement
         if demo {
             fetched = .demo
             reasons = Snapshot.demoReasons
+            logs = Snapshot.demoLogs
             releases = Snapshot.demoReleases
             changeSizes = Snapshot.demoChangeSizes
             downloadLog = Snapshot.demoDownloadLog
@@ -177,6 +180,7 @@ import ServiceManagement
         token = nil
         fetched = nil
         reasons = [:]
+        logs = [:]
         releases = [:]
         changeSizes = [:]
         updated = nil
@@ -229,6 +233,15 @@ import ServiceManagement
     func explain(_ repo: Repo) async {
         guard let token else { return }
         await learn([repo], token: token)
+        let started = session
+        // shortcut: the first five failed checks; the rest still link to their log.
+        for check in repo.failedChecks.prefix(5) {
+            // A job that never ran a step has no log. A refusal is asked again, as you may have allowed it since.
+            guard let id = check.id, reasons[id]?.step != nil, logs[id] == nil || logs[id] == .needsPermission else { continue }
+            let found = await GitHub.log(check, repo: repo.id, token: token)
+            guard started == session else { return }
+            logs[id] = found
+        }
     }
 
     private func learn(_ repos: [Repo], token: GitHub.Token) async {

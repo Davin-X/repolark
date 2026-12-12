@@ -1,5 +1,6 @@
 import Foundation
 import RepolarkCore
+import RepolarkGitHub
 
 extension Snapshot {
     /// Made-up repositories, for working on the screens: `Repolark --demo`.
@@ -7,6 +8,11 @@ extension Snapshot {
         ["lint": FailureReason(step: "Run linter", messages: ["src/limit.js:14 'window' is assigned but never used"]),
  "e2e": FailureReason(step: "Run browser tests", messages: ["Timed out waiting for the sign-in button"]),
          "billing": FailureReason(messages: ["The job was not started because recent account payments have failed or your spending limit needs to be increased."])]
+    }
+
+    static var demoLogs: [String: GitHub.JobLog] {
+        ["lint": .text("> eslint src\n\nsrc/limit.js\n  14:7  error  'window' is assigned but never used  no-unused-vars\n\n1 problem (1 error, 0 warnings)\nProcess completed with exit code 1."),
+         "e2e": .needsPermission]
     }
 
     static var demoReleases: [String: ReleaseHistory] {
