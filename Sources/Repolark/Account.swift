@@ -217,12 +217,21 @@ import ServiceManagement
         await learn([repo], token: token)
         let started = session
         // shortcut: the first five failed checks; the rest still link to their log.
-        for check in repo.failedChecks.prefix(5) {
-            // A job that never ran a step has no log. A refusal is asked again, as you may have allowed it since.
-            guard let id = check.id, reasons[id]?.step != nil, logs[id] == nil || logs[id] == .needsPermission else { continue }
+        let wanted = repo.failedChecks.prefix(5).filter { check in
+            // A job that never ran a step has no log, and other CI services keep theirs.
+            guard let id = check.id, reasons[id]?.step != nil, GitHub.jobID(check.url, repo: repo.id) != nil else { return false }
+            // Anything else is asked again: you may have allowed it since, or the network is back.
+            return switch logs[id] {
+            case .text, .gone: false
+            default: true
+            }
+        }
+        // All at once, so none looks empty while another loads.
+        for check in wanted { logs[check.id!] = .loading }
+        for check in wanted {
             let found = await GitHub.log(check, repo: repo.id, token: token)
             guard started == session else { return }
-            logs[id] = found
+            logs[check.id!] = found
         }
     }
 

@@ -204,14 +204,17 @@ public enum GitHub {
     // MARK: Logs
 
     public enum JobLog: Sendable, Equatable {
+        /// Asked, not answered yet: a long log takes seconds.
+        case loading
         case text(String)
         /// The GitHub App may not read Actions yet.
         case needsPermission
         /// GitHub deletes old logs.
         case gone
+        case failed
     }
 
-    /// The log of an Actions job. nil when the check is not one, or GitHub could not be asked.
+    /// The log of an Actions job. nil when the check is not one, or you stopped looking.
     public static func log(_ check: Check, repo: String, token: Token) async -> JobLog? {
         guard let job = jobID(check.url, repo: repo) else { return nil }
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/actions/jobs/\(job)/logs")!)
@@ -221,16 +224,16 @@ public enum GitHub {
             return .text(logTail(String(decoding: try await send(request, delegate: DropAuthorization()), as: UTF8.self)))
         } catch let failure as Failure where failure.status == 403 {
             // A used-up rate limit is also a 403.
-            return rateLimit.withLock { $0?.remaining } == 0 ? nil : .needsPermission
+            return rateLimit.withLock { $0?.remaining } == 0 ? .failed : .needsPermission
         } catch let failure as Failure where failure.status == 404 || failure.status == 410 {
             return .gone
         } catch {
-            return nil
+            return Task.isCancelled ? nil : .failed
         }
     }
 
     /// From ".../owner/name/actions/runs/1/job/2"; other CI services link elsewhere.
-    static func jobID(_ url: URL?, repo: String) -> Int? {
+    public static func jobID(_ url: URL?, repo: String) -> Int? {
         guard let url, url.host() == "github.com" else { return nil }
         let parts = url.path().split(separator: "/")
         guard parts.count == 7, "\(parts[0])/\(parts[1])" == repo, parts[2] == "actions", parts[5] == "job" else { return nil }
