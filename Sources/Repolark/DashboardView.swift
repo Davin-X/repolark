@@ -255,25 +255,26 @@ struct DashboardView: View {
         let isOpenBelow = pulls.dropFirst(limit).contains { $0.id == selected }
         let isCut = pulls.count > limit && dashboard.search.isEmpty && !dashboard.expanded.contains(repo.id) && !isOpenBelow
         let total = pulls.count + repo.unlistedPullRequests
-        return Section {
-            ForEach(isCut ? Array(pulls.prefix(limit)) : pulls) { line($0, selected: selected) }
-            if isCut {
-                Button("Show \(pulls.count - limit) more") { dashboard.expanded.insert(repo.id) }
-                    .buttonStyle(.link).font(.callout).listRowSeparator(.hidden).selectionDisabled()
-            } else if repo.unlistedPullRequests > 0 {
-                Link("\(repo.unlistedPullRequests) more on GitHub ↗", destination: repo.url.appending(path: "pulls"))
-                    .font(.callout).listRowSeparator(.hidden).selectionDisabled()
-            }
-        } header: {
+        // Plain rows: a section header sticks to the top on a dark band, so the first name would look unlike the rest.
+        return Group {
             HStack {
-                Text(verbatim: repo.name).font(.headline)
+                Text(verbatim: repo.name).font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text("\(total)").foregroundStyle(.secondary)
                     .accessibilityLabel("\(total) pull \(total == 1 ? "request" : "requests")")
             }
+            .padding(.top, 10).padding(.horizontal, 6).listRowSeparator(.hidden).selectionDisabled()
             // Stays open when you then pick one higher up.
             .onChange(of: isOpenBelow, initial: true) { _, isBelow in
                 if isBelow { dashboard.expanded.insert(repo.id) }
+            }
+            ForEach(isCut ? Array(pulls.prefix(limit)) : pulls) { line($0, selected: selected) }
+            if isCut {
+                Button("Show \(pulls.count - limit) more") { dashboard.expanded.insert(repo.id) }
+                    .buttonStyle(.link).font(.callout).padding(.leading, 6).listRowSeparator(.hidden).selectionDisabled()
+            } else if repo.unlistedPullRequests > 0 {
+                Link("\(repo.unlistedPullRequests) more on GitHub ↗", destination: repo.url.appending(path: "pulls"))
+                    .font(.callout).padding(.leading, 6).listRowSeparator(.hidden).selectionDisabled()
             }
         }
     }
