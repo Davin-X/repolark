@@ -172,6 +172,11 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(refreshDelay(building(5), limit: left(0), now: now), 1805)
         // An old answer about a limit that has since filled up does not count.
         XCTAssertEqual(refreshDelay(building(5), limit: left(0), now: now.addingTimeInterval(1801)), 60)
+        // The chosen interval, never below five minutes while the allowance is low.
+        XCTAssertEqual(refreshDelay(building(90), limit: left(4000), minutes: 1, now: now), 60)
+        XCTAssertEqual(refreshDelay(building(90), limit: left(900), minutes: 1, now: now), 300)
+        XCTAssertEqual(refreshDelay(building(90), limit: left(4000), minutes: 15, now: now), 900)
+        XCTAssertEqual(refreshDelay(building(90), limit: left(4000), minutes: 0, now: now), 300)
     }
 
     func testDownloadGrowth() {

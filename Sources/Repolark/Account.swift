@@ -63,6 +63,7 @@ import ServiceManagement
     private var token: GitHub.Token?
     private var tokenUnsaved = false
     private var work: Task<Void, Never>?
+    private var pause: Task<Void, Never>?
     /// Goes up at every sign-in and sign-out, so a late answer for an old session is dropped.
     private var session = 0
 
@@ -325,14 +326,21 @@ import ServiceManagement
         }
     }
 
+    /// Ends the current wait: refreshes now, then keeps the new interval.
+    func refreshIntervalChanged() { pause?.cancel() }
+
     private func keepFresh() {
         Task { notificationsOff = !(await Notifier.shared.allow()) }
         work = Task {
             while !Task.isCancelled {
                 await refresh()
                 await trackDownloads()
-                let delay = refreshDelay(visible?.repos ?? [], limit: GitHub.rateLimit.withLock { $0 })
-                try? await Task.sleep(for: .seconds(delay))
+                let delay = refreshDelay(visible?.repos ?? [], limit: GitHub.rateLimit.withLock { $0 },
+                                         minutes: UserDefaults.standard.integer(forKey: "refreshMinutes"))
+                // Its own task, so a new interval can end the wait without cancelling a request.
+                let pause = Task { _ = try? await Task.sleep(for: .seconds(delay)) }
+                self.pause = pause
+                await withTaskCancellationHandler { await pause.value } onCancel: { pause.cancel() }
             }
         }
     }
