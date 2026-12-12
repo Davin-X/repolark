@@ -103,6 +103,12 @@ final class GitHubTests: XCTestCase {
         XCTAssertEqual([found.branch, found.base], ["feat", "main"])
     }
 
+    func testRepositoryField() throws {
+        XCTAssertEqual(try GitHub.repositoryField("me/a"), #"repository(owner: "me", name: "a")"#)
+        XCTAssertEqual(try GitHub.repositoryField(#"me/a"b"#), #"repository(owner: "me", name: "a\"b")"#)
+        XCTAssertThrowsError(try GitHub.repositoryField("me"))
+    }
+
     func testChangeSize() throws {
         let data = #"{"data":{"repository":{"pullRequest":{"additions":12,"deletions":3,"changedFiles":2}}}}"#
         XCTAssertEqual(try GitHub.parseChangeSize(Data(data.utf8)), ChangeSize(additions: 12, deletions: 3, files: 2))

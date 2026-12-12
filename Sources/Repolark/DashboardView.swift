@@ -222,8 +222,9 @@ struct DashboardView: View {
                         sharedCard(shared).padding(.bottom, 6).listRowSeparator(.hidden).selectionDisabled()
                     }
                     if filter == .withPullRequests || filter == .dependencyUpdates {
+                        let rows = Dictionary(grouping: entries, by: \.repo)
                         ForEach(pullRequestRepos(filter), id: \.id) { repo in
-                            pullRequestSection(repo, entries.filter { $0.repo == repo.id }, selected: selected)
+                            pullRequestSection(repo, rows[repo.id] ?? [], selected: selected)
                         }
                     } else {
                         ForEach(entries) { line($0, selected: selected) }
@@ -250,14 +251,14 @@ struct DashboardView: View {
 
     private func pullRequestSection(_ repo: Repo, _ pulls: [Entry], selected: String?) -> some View {
         let limit = 5
-        let isCut = pulls.count > limit && dashboard.search.isEmpty && !dashboard.expanded.contains(repo.id)
-            // The open one must not vanish when newer activity pushes it down.
-            && !pulls.dropFirst(limit).contains { $0.id == selected }
+        // The open one must not vanish when newer activity pushes it down.
+        let isOpenBelow = pulls.dropFirst(limit).contains { $0.id == selected }
+        let isCut = pulls.count > limit && dashboard.search.isEmpty && !dashboard.expanded.contains(repo.id) && !isOpenBelow
         let total = pulls.count + repo.unlistedPullRequests
         return Section {
             ForEach(isCut ? Array(pulls.prefix(limit)) : pulls) { line($0, selected: selected) }
             if isCut {
-                Button("Show all \(pulls.count)") { dashboard.expanded.insert(repo.id) }
+                Button("Show \(pulls.count - limit) more") { dashboard.expanded.insert(repo.id) }
                     .buttonStyle(.link).font(.callout).listRowSeparator(.hidden).selectionDisabled()
             } else if repo.unlistedPullRequests > 0 {
                 Link("\(repo.unlistedPullRequests) more on GitHub ↗", destination: repo.url.appending(path: "pulls"))
@@ -269,6 +270,10 @@ struct DashboardView: View {
                 Spacer()
                 Text("\(total)").foregroundStyle(.secondary)
                     .accessibilityLabel("\(total) pull \(total == 1 ? "request" : "requests")")
+            }
+            // Stays open when you then pick one higher up.
+            .onChange(of: isOpenBelow, initial: true) { _, isBelow in
+                if isBelow { dashboard.expanded.insert(repo.id) }
             }
         }
     }

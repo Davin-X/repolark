@@ -265,6 +265,7 @@ extension Snapshot {
                     || !(search.isEmpty || ["#\(pr.number)", pr.title, pr.repo, pr.author].contains { $0.localizedCaseInsensitiveContains(search) })
             }
             // Nobody knows whether the ones not loaded would match.
+            // shortcut: dependency updates come from the 20 latest pull requests of each repository, ask GitHub for them separately if someone misses older ones.
             if filter == .dependencyUpdates || !search.isEmpty { kept.unlistedPullRequests = 0 }
             return kept
         }

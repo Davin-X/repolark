@@ -194,14 +194,19 @@ public enum GitHub {
         }
     }
 
-    /// Asked only for the repository you are looking at, like the failure reasons.
-    public static func releases(_ repo: String, token: Token) async throws -> ReleaseHistory {
+    /// `repository(…)` for "owner/name".
+    static func repositoryField(_ repo: String) throws -> String {
         let parts = repo.split(separator: "/").map(String.init)
         guard parts.count == 2 else { throw Failure("Not a repository name.") }
         // A JSON string is also a GraphQL string, safely quoted.
         let quoted = try parts.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+        return "repository(owner: \(quoted[0]), name: \(quoted[1]))"
+    }
+
+    /// Asked only for the repository you are looking at, like the failure reasons.
+    public static func releases(_ repo: String, token: Token) async throws -> ReleaseHistory {
         // shortcut: the newest 20 releases and 30 files each, page through them if someone needs older totals.
-        let query = "query { repository(owner: \(quoted[0]), name: \(quoted[1])) { releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { tagName url publishedAt isDraft isPrerelease releaseAssets(first: 30) { nodes { name downloadCount } } } } } }"
+        let query = "query { \(try repositoryField(repo)) { releases(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { tagName url publishedAt isDraft isPrerelease releaseAssets(first: 30) { nodes { name downloadCount } } } } } }"
         return try parseReleases(await graphQL(query, cursor: nil, token: token))
     }
 
@@ -217,11 +222,7 @@ public enum GitHub {
 
     /// Asked only for the pull request you are looking at: for all of them, GitHub can time out on busy repositories.
     public static func changeSize(_ pr: PullRequest, token: Token) async throws -> ChangeSize {
-        let parts = pr.repo.split(separator: "/").map(String.init)
-        guard parts.count == 2 else { throw Failure("Not a repository name.") }
-        // A JSON string is also a GraphQL string, safely quoted.
-        let quoted = try parts.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
-        let query = "query { repository(owner: \(quoted[0]), name: \(quoted[1])) { pullRequest(number: \(pr.number)) { additions deletions changedFiles } } }"
+        let query = "query { \(try repositoryField(pr.repo)) { pullRequest(number: \(pr.number)) { additions deletions changedFiles } } }"
         return try parseChangeSize(await graphQL(query, cursor: nil, token: token))
     }
 
