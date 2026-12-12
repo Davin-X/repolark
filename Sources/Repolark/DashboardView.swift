@@ -589,6 +589,11 @@ struct DashboardView: View {
 
     @ViewBuilder private func logView(_ log: GitHub.JobLog) -> some View {
         switch log {
+        case .loading:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Reading log…").font(.callout).foregroundStyle(.secondary)
+            }
         case .text(let text):
             Text("Last lines before the error").font(.caption).foregroundStyle(.secondary)
             Text(verbatim: text)
@@ -600,6 +605,8 @@ struct DashboardView: View {
             Link("Review access ↗", destination: URL(string: "https://github.com/settings/installations")!)
         case .gone:
             Text("GitHub no longer has this log.").font(.callout).foregroundStyle(.secondary)
+        case .failed:
+            Text("Couldn't read the log.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
