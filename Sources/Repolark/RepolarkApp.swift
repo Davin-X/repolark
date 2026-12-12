@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView(account: account)
+            MenuView(account: account, dashboard: dashboard)
         } label: {
             MenuBarLabel(account: account)
         }
