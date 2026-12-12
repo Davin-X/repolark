@@ -43,8 +43,11 @@ public struct Row: Sendable, Identifiable {
     /// What is wrong, without how long it has been, so it only differs when something changes.
     public var state = ""
 
+    /// Set on a row that stands for several repositories; `repo` is then only the first of them.
+    public var group: String?
+
     /// The same item after a new run or commit, unlike `id`.
-    public var key: String { "\(repo) \(title)" }
+    public var key: String { group ?? "\(repo) \(title)" }
 
     public func snoozed(until: Date) -> Snooze { Snooze(until: until, state: state.isEmpty ? note : state) }
 
@@ -80,9 +83,21 @@ public struct Menu: Sendable {
         let reviewURLs = Set(reviews.map(\.url))
         var red: [Row] = []
         var pulls: [Row] = []
+        for (owner, repos) in Dictionary(grouping: snapshot.repos.filter(\.isBillingBlocked), by: \.owner).sorted(by: { $0.key < $1.key }) {
+            let repos = repos.sorted { $0.name < $1.name }
+            let what = repos.count == 1 ? repos[0].name : "\(repos.count) repos"
+            let place = owner == snapshot.account || repos.count == 1 ? "" : " in \(owner)"
+            let names = repos.count == 1 ? "" : " · " + repos.map(\.name).joined(separator: ", ")
+            var row = Row(kind: .broken, title: "Billing is blocking \(what)\(place)",
+                          note: "Checks never ran: fix billing, not code\(names)",
+                          url: repos[0].billingPage(account: snapshot.account), repo: repos[0].id, state: "billing")
+            row.group = "billing \(owner)"
+            red.append(row)
+        }
         for repo in snapshot.repos {
             var why: [String] = []
-            if repo.checks == .failing {
+            let failing = repo.checks == .failing && !repo.isBillingBlocked
+            if failing {
                 why.append(["\(repo.defaultBranch) failing", age(since: repo.failingSince, now: now)].compactMap { $0 }.joined(separator: " "))
                 if !repo.failedChecks.isEmpty {
                     let more = repo.failedChecks.count - 2
@@ -94,13 +109,14 @@ public struct Menu: Sendable {
             if repo.alerts.count > 0 { why.append(repo.alerts.summary) }
             if !why.isEmpty {
                 let failedRun = repo.failedChecks.compactMap(\.url).first
-                let url = repo.checks == .failing
+                let url = failing
                     ? failedRun ?? repo.url.appending(path: "actions")
                     : repo.url.appending(path: "security/dependabot")
-                let row = Row(kind: repo.state == .broken ? .broken : .warning, title: repo.name,
-                              note: why.joined(separator: " · "), url: url, repo: repo.id, isSecurity: repo.checks != .failing,
-                              state: "\(repo.checks == .failing) \(repo.failedChecks.map(\.name).sorted()) \(repo.alerts.count)")
-                if repo.state == .broken { red.append(row) } else { worthALook.append(row) }
+                let isRed = failing || repo.alerts.isSerious
+                let row = Row(kind: isRed ? .broken : .warning, title: repo.name,
+                              note: why.joined(separator: " · "), url: url, repo: repo.id, isSecurity: !failing,
+                              state: "\(failing) \(failing ? repo.failedChecks.map(\.name).sorted() : []) \(repo.alerts.count)")
+                if isRed { red.append(row) } else { worthALook.append(row) }
             }
             if repo.checks == .running { running.append(repo.name) }
             if repo.alerts == .unavailable { unknownAlerts += 1 }
@@ -138,7 +154,7 @@ public struct Menu: Sendable {
         let asleep = everything.filter { !isAwake($0) }
         snoozedCount = asleep.count
         // A repository whose checks are running again has not been fixed or changed yet.
-        let undecided = snapshot.repos.filter { $0.checks == .running }.map { "\($0.id) \($0.name)" }
+        let undecided = snapshot.repos.filter { $0.checks == .running }.flatMap { ["\($0.id) \($0.name)", "billing \($0.owner)"] }
         let held = Set(asleep.map(\.key) + undecided)
         heldSnoozes = snapshot.snoozed.filter { held.contains($0.key) && $0.value.until > now }
         needsYou = (red + asked + pulls).filter(isAwake)
@@ -205,6 +221,20 @@ extension Snapshot {
             }
         }
         return (snapshot, kept)
+    }
+}
+
+extension Snapshot {
+    /// Marks the checks GitHub never ran, from what is known about why each one failed.
+    public func explained(by reasons: [String: FailureReason]) -> Snapshot {
+        var result = self
+        for repo in result.repos.indices {
+            for check in result.repos[repo].checkRuns.indices {
+                let id = result.repos[repo].checkRuns[check].id
+                result.repos[repo].checkRuns[check].isBillingBlocked = id.flatMap { reasons[$0] }?.isBillingBlock ?? false
+            }
+        }
+        return result
     }
 }
 
@@ -303,19 +333,30 @@ public struct Breakage: Sendable, Equatable {
 
 /// What broke since `seen`, and what to remember. The first run (`seen` is nil) only remembers.
 /// `reviews` is nil when review requests could not be fetched.
-public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Set<String>?)
+public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Set<String>?, muted: Set<String> = [], account: String? = nil)
     -> (new: [Breakage], remember: Set<String>) {
     var new: [Breakage] = []
     var remember: Set<String> = []
+    let blocked = "GitHub did not run the checks: fix billing, not the code"
     for repo in repos {
         var found: [(key: String, message: String, page: String)] = []
-        if repo.checks == .failing { found.append(("\(repo.id) failing", "\(repo.defaultBranch) is failing", "actions")) }
+        if repo.checks == .failing, !repo.isBillingBlocked { found.append(("\(repo.id) failing", "\(repo.defaultBranch) is failing", "actions")) }
         if repo.alerts.isSerious { found.append(("\(repo.id) alerts", "has a serious security alert", "security/dependabot")) }
         for item in found {
             remember.insert(item.key)
             if let seen, !seen.contains(item.key) {
                 new.append(Breakage(repo: repo.id, message: item.message, url: repo.url.appending(path: item.page)))
             }
+        }
+        // Said once for all of an owner's repositories, by the first one you have not muted.
+        let billing = "billing \(repo.owner)"
+        if repo.isBillingBlocked {
+            remember.insert(billing)
+            if let seen, !seen.contains(billing), !muted.contains(repo.id), !new.contains(where: { $0.repo.hasPrefix("\(repo.owner)/") && $0.message == blocked }) {
+                new.append(Breakage(repo: repo.id, message: blocked, url: repo.billingPage(account: account)))
+            }
+        } else if repo.checks == .running || repo.isIncomplete, seen?.contains(billing) == true {
+            remember.insert(billing)
         }
         // A rebuild of a broken branch, or alerts we could not read this time, are not new breakage later.
         for (key, unsure) in [("\(repo.id) failing", repo.checks == .running || repo.isIncomplete),

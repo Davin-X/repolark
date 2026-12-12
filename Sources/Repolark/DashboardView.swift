@@ -235,7 +235,7 @@ struct DashboardView: View {
                     if let entry = entries.first(where: { ids.contains($0.id) }) {
                         Button("Open on GitHub") { openURL(entry.url) }
                         if let row = entry.row { SnoozeMenu(account: account, row: row) }
-                        muteButton(entry.repo)
+                        if entry.row?.group == nil { muteButton(entry.repo) }
                     }
                 } primaryAction: { ids in
                     if let entry = entries.first(where: { ids.contains($0.id) }) { openURL(entry.url) }
@@ -470,7 +470,9 @@ struct DashboardView: View {
         switch dashboard.filter {
         case .releases: nil
         default:
-            if repo.checks == .failing {
+            if repo.isBillingBlocked {
+                ("Check billing", repo.billingPage(account: account.snapshot?.account))
+            } else if repo.checks == .failing {
                 ("View failing check", repo.failedChecks.compactMap(\.url).first ?? repo.url.appending(path: "actions"))
             } else if repo.alerts.count > 0 {
                 ("View security alerts", repo.url.appending(path: "security/dependabot"))
@@ -504,7 +506,7 @@ struct DashboardView: View {
                 SnoozeMenu(account: account, row: row)
                     .menuStyle(.button).buttonStyle(AccentButtonStyle(isQuiet: true)).menuIndicator(.hidden)
             }
-            muteButton(entry.repo).buttonStyle(AccentButtonStyle(isQuiet: true))
+            if entry.row?.group == nil { muteButton(entry.repo).buttonStyle(AccentButtonStyle(isQuiet: true)) }
         }
         .fixedSize()
         // Buttons sit at the right; below the name when the column is narrow.
@@ -744,7 +746,7 @@ struct DashboardView: View {
         switch repo.checks {
         case .passing: "\(repo.defaultBranch) is passing"
         case .failing:
-            "\(repo.defaultBranch) is failing" + (repo.failingSince.map { " since \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
+            (repo.isBillingBlocked ? "GitHub has not run \(repo.defaultBranch)'s checks" : "\(repo.defaultBranch) is failing") + (repo.failingSince.map { " since \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
         case .running: "\(repo.defaultBranch) is running"
         case .none: repo.checkRuns.isEmpty
             ? "No checks reported on \(repo.defaultBranch)" : "No pass or fail result on \(repo.defaultBranch)"

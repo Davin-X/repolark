@@ -92,6 +92,11 @@ public struct FailureReason: Sendable, Equatable {
         self.step = step
         self.messages = messages
     }
+
+    /// GitHub never started the job because of a payment or spending limit problem: nothing to fix in the code.
+    var isBillingBlock: Bool {
+        step == nil && messages.contains { $0.hasPrefix("The job was not started because recent account payments have failed") }
+    }
 }
 
 public struct Release: Sendable, Equatable {
@@ -157,6 +162,7 @@ public struct Check: Sendable, Equatable {
     public var state: CheckState
     /// You said this one must not turn the repository red.
     public var isIgnored: Bool
+    public var isBillingBlocked = false
 
     public init(name: String, id: String? = nil, url: URL? = nil, state: CheckState = .failing, isIgnored: Bool = false) {
         self.name = name
@@ -269,6 +275,16 @@ public struct Repo: Sendable {
 
     public var name: String { String(id.split(separator: "/").last ?? "") }
     public var failedChecks: [Check] { checkRuns.filter { $0.state == .failing && !$0.isIgnored } }
+
+    /// Red only because GitHub would not run it. One check that failed on its own, or one we could not see, makes it an ordinary failure.
+    public var isBillingBlocked: Bool {
+        checks == .failing && hasAllChecks && !failedChecks.isEmpty && failedChecks.allSatisfy(\.isBillingBlocked)
+    }
+    public var owner: String { String(id.prefix { $0 != "/" }) }
+    /// Where the owner's payment and spending limit are set. `account` is who is signed in.
+    public func billingPage(account: String?) -> URL {
+        URL(string: "https://github.com/\(owner == account ? "settings/billing" : "organizations/\(owner)/settings/billing")")!
+    }
 
     public var riskyPackages: [RiskyPackage] { RiskyPackage.ranked(advisories) }
 }
