@@ -24,6 +24,30 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(repo(.none).state, .noChecks)
     }
 
+    func testPullRequestRepos() {
+        func pr(_ repo: String, _ number: Int, at seconds: Double, update: Bool = false) -> PullRequest {
+            PullRequest(repo: repo, number: number, url: url, isDependencyUpdate: update, title: "Change \(number)",
+                        updated: Date(timeIntervalSince1970: seconds))
+        }
+        let snapshot = Snapshot(account: "me", repos: [
+            Repo(id: "me/old", url: url, pullRequests: [pr("me/old", 1, at: 10, update: true)]),
+            Repo(id: "me/busy", url: url, pullRequests: [pr("me/busy", 3, at: 30), pr("me/busy", 2, at: 5, update: true)],
+                 unlistedPullRequests: 15),
+            Repo(id: "me/none", url: url),
+            Repo(id: "me/muted", url: url, pullRequests: [pr("me/muted", 4, at: 40)]),
+        ], inbox: Inbox())
+        let all = snapshot.pullRequestRepos(.withPullRequests, muted: ["me/muted"])
+        XCTAssertEqual(all.map(\.name), ["busy", "old"])
+        XCTAssertEqual(all.map(\.unlistedPullRequests), [15, 0])
+        let updates = snapshot.pullRequestRepos(.dependencyUpdates, muted: ["me/muted"])
+        XCTAssertEqual(updates.map { $0.pullRequests.map(\.number) }, [[1], [2]])
+        XCTAssertEqual(updates.map(\.unlistedPullRequests), [0, 0])
+        let found = snapshot.pullRequestRepos(.withPullRequests, matching: "change 3")
+        XCTAssertEqual(found.map { $0.pullRequests.map(\.number) }, [[3]])
+        XCTAssertEqual(found[0].unlistedPullRequests, 0)
+        XCTAssertEqual(snapshot.pullRequestRepos(.withPullRequests, matching: "#3").map(\.name), ["busy"])
+    }
+
     func testUnavailableAlertsAreNeverHealthy() {
         XCTAssertEqual(repo(alerts: .unavailable).state, .alertsUnknown)
         XCTAssertEqual(Menu(Snapshot(account: "me", repos: [repo(alerts: .unavailable)], inbox: Inbox())).unknownAlerts, 1)

@@ -255,6 +255,23 @@ extension Snapshot {
         .sorted { ($0.state.rawValue, $0.name.lowercased()) < ($1.state.rawValue, $1.name.lowercased()) }
     }
 
+    /// For the two pull request lists: each repository with only its matching pull requests, the latest activity first.
+    /// GitHub already sorts them within each one.
+    public func pullRequestRepos(_ filter: RepoFilter, muted: Set<String> = [], matching search: String = "") -> [Repo] {
+        repos.filter { !muted.contains($0.id) }.map { repo in
+            var kept = repo
+            kept.pullRequests.removeAll { pr in
+                (filter == .dependencyUpdates && !pr.isDependencyUpdate)
+                    || !(search.isEmpty || ["#\(pr.number)", pr.title, pr.repo, pr.author].contains { $0.localizedCaseInsensitiveContains(search) })
+            }
+            // Nobody knows whether the ones not loaded would match.
+            if filter == .dependencyUpdates || !search.isEmpty { kept.unlistedPullRequests = 0 }
+            return kept
+        }
+        .filter { !$0.pullRequests.isEmpty }
+        .sorted { ($0.pullRequests[0].updated ?? .distantPast) > ($1.pullRequests[0].updated ?? .distantPast) }
+    }
+
     /// An ignored check no longer turns its repository red. `ignored` is check names by "owner/name".
     // shortcut: default branch only; pull request checks still count ignored ones.
     public func ignoring(_ ignored: [String: Set<String>]) -> Snapshot {

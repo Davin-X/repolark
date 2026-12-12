@@ -167,6 +167,19 @@ public struct Check: Sendable, Equatable {
     }
 }
 
+/// Asked for when you open a pull request.
+public struct ChangeSize: Equatable, Sendable {
+    public var additions: Int
+    public var deletions: Int
+    public var files: Int
+
+    public init(additions: Int, deletions: Int, files: Int) {
+        self.additions = additions
+        self.deletions = deletions
+        self.files = files
+    }
+}
+
 public struct PullRequest: Sendable {
     /// "owner/name"
     public var repo: String
@@ -179,10 +192,22 @@ public struct PullRequest: Sendable {
     public var changesRequested: Bool
     public var title: String
     public var author: String
+    public var isDraft: Bool
+    public var isApproved: Bool
+    public var updated: Date?
+    /// The branch it brings in and the one it goes into.
+    public var branch: String
+    public var base: String
 
     public init(repo: String, number: Int, url: URL, isMine: Bool = false, isDependencyUpdate: Bool = false,
                 checks: CheckState = .none, hasConflicts: Bool = false, changesRequested: Bool = false,
-                title: String = "", author: String = "") {
+                title: String = "", author: String = "", isDraft: Bool = false, isApproved: Bool = false,
+                updated: Date? = nil, branch: String = "", base: String = "") {
+        self.isDraft = isDraft
+        self.isApproved = isApproved
+        self.updated = updated
+        self.branch = branch
+        self.base = base
         self.author = author
         self.repo = repo
         self.number = number

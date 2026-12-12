@@ -145,7 +145,7 @@ public enum GitHub {
     """
 
     private static let prFields = """
-    number title url mergeable reviewDecision author { login } repository { nameWithOwner } \
+    number title url mergeable reviewDecision isDraft updatedAt headRefName baseRefName author { login } repository { nameWithOwner } \
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     """
 
@@ -213,6 +213,24 @@ public enum GitHub {
         let nodes = found.nodes.compactMap { $0 }
         let drafts = nodes.filter { $0.isDraft == true }.count
         return ReleaseHistory(total: found.totalCount - drafts, recent: nodes.filter { $0.isDraft != true }.map(\.release))
+    }
+
+    /// Asked only for the pull request you are looking at: for all of them, GitHub can time out on busy repositories.
+    public static func changeSize(_ pr: PullRequest, token: Token) async throws -> ChangeSize {
+        let parts = pr.repo.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { throw Failure("Not a repository name.") }
+        // A JSON string is also a GraphQL string, safely quoted.
+        let quoted = try parts.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+        let query = "query { repository(owner: \(quoted[0]), name: \(quoted[1])) { pullRequest(number: \(pr.number)) { additions deletions changedFiles } } }"
+        return try parseChangeSize(await graphQL(query, cursor: nil, token: token))
+    }
+
+    static func parseChangeSize(_ data: Data) throws -> ChangeSize {
+        let reply = try JSONDecoder().decode(Reply<ChangeSizeData>.self, from: data)
+        guard let found = reply.data?.repository?.pullRequest else {
+            throw Failure(reply.errors?.first?.message ?? "GitHub sent no data.")
+        }
+        return ChangeSize(additions: found.additions, deletions: found.deletions, files: found.changedFiles)
     }
 
     private static func graphQL(_ query: String, cursor: String?, token: Token) async throws -> Data {
@@ -390,6 +408,10 @@ private struct PRNode: Decodable {
     var url: URL
     var mergeable: String?
     var reviewDecision: String?
+    var isDraft: Bool?
+    var updatedAt: String?
+    var headRefName: String?
+    var baseRefName: String?
     var author: Author?
     var repository: Repository
     var commits: Nodes<Wrapper>
@@ -401,7 +423,10 @@ private struct PRNode: Decodable {
                     checks: GitHub.checks(commits.nodes.first??.commit.statusCheckRollup?.state),
                     hasConflicts: mergeable == "CONFLICTING",
                     changesRequested: reviewDecision == "CHANGES_REQUESTED",
-                    title: title ?? "", author: author?.login ?? "")
+                    title: title ?? "", author: author?.login ?? "",
+                    isDraft: isDraft ?? false, isApproved: reviewDecision == "APPROVED",
+                    updated: updatedAt.flatMap { ISO8601DateFormatter().date(from: $0) },
+                    branch: headRefName ?? "", base: baseRefName ?? "")
     }
 }
 
@@ -485,6 +510,18 @@ private struct ReleasesData: Decodable {
             var nodes: [ReleaseNode?]
         }
         var releases: List
+    }
+    var repository: Repository?
+}
+
+private struct ChangeSizeData: Decodable {
+    struct Repository: Decodable {
+        struct Size: Decodable {
+            var additions: Int
+            var deletions: Int
+            var changedFiles: Int
+        }
+        var pullRequest: Size?
     }
     var repository: Repository?
 }

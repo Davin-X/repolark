@@ -19,6 +19,11 @@ extension Snapshot {
         ])]
     }
 
+    static var demoChangeSizes: [URL: ChangeSize] {
+        [URL(string: "https://github.com/octocat/cli/pull/12")!: ChangeSize(additions: 4, deletions: 4, files: 2),
+         URL(string: "https://github.com/octocat/cli/pull/9")!: ChangeSize(additions: 120, deletions: 18, files: 6)]
+    }
+
     static var demoDownloadLog: [String: [DownloadSample]] {
         func sample(_ daysAgo: Double, _ new: Int, _ old: Int) -> DownloadSample {
             DownloadSample(date: Date().addingTimeInterval(-daysAgo * 86400), counts: ["v1.1.0": new, "v1.0.0": old])
@@ -41,9 +46,12 @@ extension Snapshot {
                  lastCommit: "Add rate limiting", lastCommitDate: Date().addingTimeInterval(-3 * 86400),
                  failingSince: Date().addingTimeInterval(-3 * 86400)),
             Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 1, worst: .moderate), pullRequests: [
-                PullRequest(repo: "octocat/cli", number: 12, url: url("cli/pull/12"), isDependencyUpdate: true, checks: .passing),
+                PullRequest(repo: "octocat/cli", number: 12, url: url("cli/pull/12"), isDependencyUpdate: true, checks: .passing,
+                            title: "Bump swift-argument-parser to 1.5", author: "dependabot", isApproved: true,
+                            updated: Date().addingTimeInterval(-3600), branch: "dependabot/swift/argument-parser", base: "main"),
                 PullRequest(repo: "octocat/cli", number: 9, url: url("cli/pull/9"), checks: .failing,
-                            title: "Add a --json flag", author: "hubot"),
+                            title: "Add a --json flag", author: "hubot",
+                            updated: Date().addingTimeInterval(-2 * 86400), branch: "json-flag", base: "main"),
             ], advisories: [
                 Advisory(package: "lodash", summary: "Prototype pollution", severity: .moderate, fixedIn: "4.17.20"),
             ]),

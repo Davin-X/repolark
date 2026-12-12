@@ -26,6 +26,8 @@ import ServiceManagement
     private var lookingSince: Date?
     /// By check id. A finished run never changes, so each is asked once.
     private(set) var reasons: [String: FailureReason] = [:]
+    /// By pull request address.
+    private(set) var changeSizes: [URL: ChangeSize] = [:]
     private(set) var problem: String?
     private(set) var code: GitHub.DeviceCode?
     private(set) var isSignedIn = false
@@ -76,6 +78,7 @@ import ServiceManagement
             fetched = .demo
             reasons = Snapshot.demoReasons
             releases = Snapshot.demoReleases
+            changeSizes = Snapshot.demoChangeSizes
             downloadLog = Snapshot.demoDownloadLog
             looked = Snapshot.demoLooked
             update() // didSet does not run in init
@@ -174,6 +177,7 @@ import ServiceManagement
         fetched = nil
         reasons = [:]
         releases = [:]
+        changeSizes = [:]
         updated = nil
         isSignedIn = false
         isBusy = false
@@ -236,6 +240,14 @@ import ServiceManagement
         downloadLog[repo.id] = (downloadLog[repo.id] ?? []).recording(counts)
         store(downloadLog, "appDownloads")
         startMarks()
+    }
+
+    func loadChangeSize(_ pr: PullRequest) async {
+        guard let token else { return }
+        let started = session
+        // If this fails the size is left out, and the next look asks again.
+        guard let found = try? await GitHub.changeSize(pr, token: token), started == session else { return }
+        changeSizes[pr.url] = found
     }
 
     var changes: [Change] {
