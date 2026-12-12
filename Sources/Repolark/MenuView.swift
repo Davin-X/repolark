@@ -43,7 +43,10 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: 340)
+        // Its own height, not the window's, so FitWindow sees when the two differ.
+        .fixedSize(horizontal: false, vertical: true)
         .background(Color.rlBackground)
+        .background(FitWindow())
         .tint(.rlAccent)
         .onAppear {
             account.checkLoginItem()
@@ -187,6 +190,33 @@ struct MenuView: View {
         var page = URLComponents(string: "https://github.com/pulls")!
         page.queryItems = [URLQueryItem(name: "q", value: "is:open is:pr \(anyOwner) author:app/dependabot author:app/renovate")]
         return page.url!
+    }
+}
+
+/// MenuBarExtra keeps its window's height when the menu gets shorter, which leaves a see-through frame around it.
+private struct FitWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { view.fit() }
+
+    final class Probe: NSView {
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            fit()
+        }
+
+        override func viewDidMoveToWindow() { fit() }
+
+        func fit() {
+            // Not during layout: resizing the window there would lay out again.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window, bounds.height > 0,
+                      abs(window.contentLayoutRect.height - bounds.height) > 0.5 else { return }
+                // The menu hangs from the menu bar, so the top edge stays put.
+                let top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
+                window.setContentSize(NSSize(width: window.contentLayoutRect.width, height: bounds.height))
+                window.setFrameTopLeftPoint(top)
+            }
+        }
     }
 }
 
