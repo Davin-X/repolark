@@ -23,7 +23,6 @@ import ServiceManagement
     /// How things were when you last looked, by "owner/name".
     private var looked: [String: Mark] = Account.stored("looked") ?? [:]
     private var downloadsChecked = Date.distantPast
-    private var lookingSince: Date?
     /// By check id. A finished run never changes, so each is asked once.
     private(set) var reasons: [String: FailureReason] = [:] { didSet { update() } }
     /// By check id, kept only while the app runs.
@@ -90,23 +89,6 @@ import ServiceManagement
             token = saved
             isSignedIn = true
             keepFresh()
-        }
-        Task {
-            for await _ in NotificationCenter.default.notifications(named: NSWindow.didBecomeKeyNotification).map({ _ in }) {
-                // Settings and the quit question do not show what changed.
-                let elsewhere = NSApp.modalWindow != nil || NSApp.keyWindow?.identifier?.rawValue == "com_apple_SwiftUI_Settings_window"
-                lookingSince = elsewhere ? nil : lookingSince ?? Date()
-            }
-        }
-        Task {
-            // A window of ours stopped being the key one. If no other took over, you have left.
-            for await _ in NotificationCenter.default.notifications(named: NSWindow.didResignKeyNotification).map({ _ in }) {
-                try? await Task.sleep(for: .seconds(0.5))
-                guard NSApp.keyWindow == nil, let since = lookingSince else { continue }
-                lookingSince = nil
-                // A window that only flashed by was not looked at.
-                if since.timeIntervalSinceNow < -3 { markSeen() }
-            }
         }
         Task {
             for await _ in NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didWakeNotification).map({ _ in }) {
@@ -288,9 +270,8 @@ import ServiceManagement
         store(looked, "looked")
     }
 
-    private func markSeen() {
-        // The demo keeps its changes, so the screen can be looked at.
-        guard !isDemo, let snapshot else { return }
+    func markSeen() {
+        guard let snapshot else { return }
         looked = marks(of: snapshot.repos, downloads: downloadTotals, after: looked)
         store(looked, "looked")
     }

@@ -23,10 +23,13 @@ extension Repo {
 public struct Snooze: Codable, Sendable, Equatable {
     public var until: Date
     public var state: String
+    /// The worst alert you put away. Not part of `state`, so snoozes saved without it still hold.
+    public var severity: Severity?
 
-    public init(until: Date, state: String) {
+    public init(until: Date, state: String, severity: Severity? = nil) {
         self.until = until
         self.state = state
+        self.severity = severity
     }
 }
 
@@ -42,6 +45,8 @@ public struct Row: Sendable, Identifiable {
     public var isSecurity = false
     /// What is wrong, without how long it has been, so it only differs when something changes.
     public var state = ""
+    /// The worst security alert behind it.
+    public var severity: Severity?
 
     /// Set on a row that stands for several repositories; `repo` is then only the first of them.
     public var group: String?
@@ -49,7 +54,7 @@ public struct Row: Sendable, Identifiable {
     /// The same item after a new run or commit, unlike `id`.
     public var key: String { group ?? "\(repo) \(title)" }
 
-    public func snoozed(until: Date) -> Snooze { Snooze(until: until, state: state.isEmpty ? note : state) }
+    public func snoozed(until: Date) -> Snooze { Snooze(until: until, state: state.isEmpty ? note : state, severity: severity) }
 
     public var id: String { url.absoluteString + title }
 }
@@ -61,7 +66,7 @@ public struct Menu: Sendable {
     /// Dependency updates with failing checks or conflicts.
     public private(set) var stuckUpdates: [Row] = []
     public private(set) var dependencyUpdates = 0
-    public private(set) var updatesReady = 0
+    public private(set) var updatesPassing = 0
     public private(set) var worthALook: [Row] = []
     /// Names of repositories with checks running.
     public private(set) var running: [String] = []
@@ -106,7 +111,7 @@ public struct Menu: Sendable {
                     why.append("\(label): " + repo.failedChecks.prefix(2).map(\.name).joined(separator: ", ") + (more > 0 ? " +\(more)" : ""))
                 }
             }
-            if repo.alerts.count > 0 { why.append(repo.alerts.summary) }
+            if repo.alerts.count > 0 { why.append(repo.alertSummary) }
             if !why.isEmpty {
                 let failedRun = repo.failedChecks.compactMap(\.url).first
                 let url = failing
@@ -115,7 +120,8 @@ public struct Menu: Sendable {
                 let isRed = failing || repo.alerts.isSerious
                 let row = Row(kind: isRed ? .broken : .warning, title: repo.name,
                               note: why.joined(separator: " · "), url: url, repo: repo.id, isSecurity: !failing,
-                              state: "\(failing) \(failing ? repo.failedChecks.map(\.name).sorted() : []) \(repo.alerts.count)")
+                              state: "\(failing) \(failing ? repo.failedChecks.map(\.name).sorted() : []) \(repo.alerts.count)",
+                              severity: repo.alerts.worst)
                 if isRed { red.append(row) } else { worthALook.append(row) }
             }
             if repo.checks == .running { running.append(repo.name) }
@@ -126,8 +132,8 @@ public struct Menu: Sendable {
                     dependencyUpdates += 1
                     if let note = pr.trouble {
                         stuckUpdates.append(Row(kind: .warning, title: pr.label, note: note, url: pr.url, repo: pr.repo))
-                    } else if pr.checks != .running {
-                        updatesReady += 1
+                    } else if pr.checks == .passing, !pr.isDraft {
+                        updatesPassing += 1
                     }
                 } else if !pr.isMine && repo.id.hasPrefix("\(snapshot.account)/") {
                     let from = pr.author.isEmpty ? "pull request" : "from \(pr.author)"
@@ -148,15 +154,20 @@ public struct Menu: Sendable {
         let asked = reviews.map { Row(kind: .review, title: $0.label, note: "review requested", url: $0.url, repo: $0.repo) }
         func isAwake(_ row: Row) -> Bool {
             guard let snooze = snapshot.snoozed[row.key] else { return true }
-            return snooze.until <= now || snooze != row.snoozed(until: snooze.until)
+            let current = row.snoozed(until: snooze.until)
+            let isWorse = snooze.severity.map { accepted in row.severity.map { $0 > accepted } ?? false } ?? false
+            return snooze.until <= now || snooze.state != current.state || isWorse
         }
         let everything = red + asked + pulls + stuckUpdates + worthALook
         let asleep = everything.filter { !isAwake($0) }
+        let severities = Dictionary(asleep.map { ($0.key, $0.severity) }) { $1 }
         snoozedCount = asleep.count
         // A repository whose checks are running again has not been fixed or changed yet.
         let undecided = snapshot.repos.filter { $0.checks == .running }.flatMap { ["\($0.id) \($0.name)", "billing \($0.owner)"] }
         let held = Set(asleep.map(\.key) + undecided)
         heldSnoozes = snapshot.snoozed.filter { held.contains($0.key) && $0.value.until > now }
+        // A snooze from before severity was kept takes today's, so a later rise still wakes it.
+        for (key, snooze) in heldSnoozes where snooze.severity == nil { heldSnoozes[key]?.severity = severities[key] ?? nil }
         needsYou = (red + asked + pulls).filter(isAwake)
         stuckUpdates = stuckUpdates.filter(isAwake)
         worthALook = worthALook.filter(isAwake)
@@ -186,6 +197,13 @@ extension PullRequest {
         else if changesRequested { "changes requested" }
         else { nil }
     }
+}
+
+extension Repo {
+    /// GitHub counts more alerts than it has sent, so a worse one may be among the rest.
+    public var hasUnreadAlerts: Bool { advisories.count < alerts.count }
+
+    public var alertSummary: String { alerts.summary + (hasUnreadAlerts ? " (not all read)" : "") }
 }
 
 extension Alerts {
@@ -342,6 +360,18 @@ public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Se
         var found: [(key: String, message: String, page: String)] = []
         if repo.checks == .failing, !repo.isBillingBlocked { found.append(("\(repo.id) failing", "\(repo.defaultBranch) is failing", "actions")) }
         if repo.alerts.isSerious { found.append(("\(repo.id) alerts", "has a serious security alert", "security/dependabot")) }
+        // By number, so a new serious alert is heard of while older ones are still open.
+        let known = "\(repo.id) alert "
+        let serious = Set(repo.advisories.filter { ($0.severity ?? .low) >= .high }.compactMap(\.number).map { "\(known)\($0)" })
+        remember.formUnion(serious)
+        // With nothing numbered in `seen` there is nothing to compare with, as after an update of the app.
+        if let seen, seen.contains("\(repo.id) alerts"), seen.contains(where: { $0.hasPrefix(known) }), !serious.isSubset(of: seen) {
+            new.append(Breakage(repo: repo.id, message: "has another serious security alert", url: repo.url.appending(path: "security/dependabot")))
+        }
+        // Not all read this time: what was known stays known.
+        if repo.alerts == .unavailable || repo.hasUnreadAlerts {
+            remember.formUnion(seen?.filter { $0.hasPrefix(known) } ?? [])
+        }
         for item in found {
             remember.insert(item.key)
             if let seen, !seen.contains(item.key) {
@@ -360,7 +390,7 @@ public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Se
         }
         // A rebuild of a broken branch, or alerts we could not read this time, are not new breakage later.
         for (key, unsure) in [("\(repo.id) failing", repo.checks == .running || repo.isIncomplete),
-                              ("\(repo.id) alerts", repo.alerts == .unavailable)]
+                              ("\(repo.id) alerts", repo.alerts == .unavailable || repo.hasUnreadAlerts)]
         where unsure && seen?.contains(key) == true {
             remember.insert(key)
         }

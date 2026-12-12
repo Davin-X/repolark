@@ -112,7 +112,7 @@ struct DashboardView: View {
                     .fixedSize()
                 }
             }
-            .navigationSplitViewColumnWidth(min: 360, ideal: 380, max: 460)
+            .navigationSplitViewColumnWidth(min: 280, ideal: 380, max: 460)
         } detail: {
             Group {
                 if !account.isSignedIn && account.snapshot == nil {
@@ -127,6 +127,8 @@ struct DashboardView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.rlBackground)
+            // Narrower than this and short values break into one letter a line.
+            .navigationSplitViewColumnWidth(min: 300, ideal: 460)
             // At the window's right edge, as in Mail; the bar between stays free for double-click.
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { Spacer() }
@@ -139,14 +141,14 @@ struct DashboardView: View {
             }
         }
         .tint(.rlAccent)
-        // Sidebar 220 + list 360 + the details header's four buttons; any narrower clips both edges.
-        .frame(minWidth: 1100, minHeight: 560)
+        // Sidebar 220 + list 280 + details 300; any narrower clips both edges.
+        .frame(minWidth: 800, minHeight: 560)
     }
 
     private var isAllClear: Bool { account.visible.map { RepolarkCore.Menu($0).isAllClear } ?? false }
 
     private var sinceCard: some View {
-        SinceCard(changes: account.changes) { dashboard.show($0, in: account.visible) }
+        SinceCard(changes: account.changes, markSeen: account.markSeen) { dashboard.show($0, in: account.visible) }
     }
 
     // MARK: Middle column
@@ -183,7 +185,7 @@ struct DashboardView: View {
             var note = state.label
             let isSecurity = repo.checks != .failing && repo.alerts.count > 0
                 && filter != .releases
-            if isSecurity { note = repo.alerts.summary }
+            if isSecurity { note = repo.alertSummary }
             if filter == .releases, let latest = repo.latestRelease {
                 note = latest.tag + (latest.date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")
                 if let week = account.downloadLog[repo.id]?.gained(days: 7), week.total > 0 { note += " · +\(week.total) this week" }
@@ -471,7 +473,7 @@ struct DashboardView: View {
     private func subtitle(_ repo: Repo) -> String {
         guard repo.alerts.count > 0 else { return status(repo) }
         // Having no checks says nothing about the alerts.
-        return repo.checks == .none ? repo.alerts.summary : "\(repo.alerts.summary) · \(status(repo))"
+        return repo.checks == .none ? repo.alertSummary : "\(repo.alertSummary) · \(status(repo))"
     }
 
     /// Straight to what is wrong, unless you came to look at releases.
@@ -499,23 +501,30 @@ struct DashboardView: View {
                 Text(subtitle).foregroundStyle(.secondary)
             }
         }
-        let buttons = HStack {
-            if let action {
-                Button("\(action.title) ↗") { openURL(action.url) }.buttonStyle(AccentButtonStyle())
-                    .accessibilityLabel(action.title)
+        let primary = Button(action.map { "\($0.title) ↗" } ?? "Open on GitHub") { openURL(action?.url ?? entry.url) }
+            .buttonStyle(AccentButtonStyle())
+            .accessibilityLabel(action?.title ?? "Open on GitHub")
+        @ViewBuilder func others() -> some View {
+            if action != nil {
                 Button("Open repository ↗") {
                     openURL(account.snapshot?.repos.first { $0.id == entry.repo }?.url ?? entry.url)
                 }
-                .buttonStyle(AccentButtonStyle(isQuiet: true))
                 .accessibilityLabel("Open repository")
-            } else {
-                Button("Open on GitHub") { openURL(entry.url) }.buttonStyle(AccentButtonStyle())
             }
-            if let row = entry.row {
-                SnoozeMenu(account: account, row: row)
-                    .menuStyle(.button).buttonStyle(AccentButtonStyle(isQuiet: true)).menuIndicator(.hidden)
-            }
-            if entry.row?.group == nil { muteButton(entry.repo).buttonStyle(AccentButtonStyle(isQuiet: true)) }
+            if let row = entry.row { SnoozeMenu(account: account, row: row) }
+            if entry.row?.group == nil { muteButton(entry.repo) }
+        }
+        let buttons = HStack {
+            primary
+            others().menuStyle(.button).buttonStyle(AccentButtonStyle(isQuiet: true)).menuIndicator(.hidden)
+        }
+        .fixedSize()
+        // For a narrow window: everything but the main action goes into one menu.
+        let fewer = HStack {
+            primary
+            SwiftUI.Menu { others() } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.button).buttonStyle(AccentButtonStyle(isQuiet: true)).menuIndicator(.hidden)
+                .accessibilityLabel("More actions")
         }
         .fixedSize()
         // Buttons sit at the right; below the name when the column is narrow.
@@ -528,6 +537,10 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 name
                 buttons
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                name
+                fewer
             }
         }
         .padding(16)

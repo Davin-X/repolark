@@ -4,11 +4,16 @@ import SwiftUI
 /// What changed while you were away. Used by the menu and the dashboard.
 struct SinceCard: View {
     let changes: [Change]
+    let markSeen: () -> Void
     let open: (Change) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Since you last looked").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Since you last looked").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Mark as seen", action: markSeen).buttonStyle(.link).font(.callout)
+            }
             ForEach(changes.prefix(4)) { row($0) }
             // @State needs Xcode to build, so the system keeps track of what is unfolded.
             if changes.count > 4 {

@@ -128,7 +128,7 @@ public enum GitHub {
         nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
           latestRelease { tagName url publishedAt }
           newest: releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url publishedAt isDraft isPrerelease } }
-          vulnerabilityAlerts(states: OPEN, first: 100) { totalCount nodes { securityVulnerability { severity package { name ecosystem } firstPatchedVersion { identifier } } securityAdvisory { summary } } }
+          vulnerabilityAlerts(states: OPEN, first: 100) { \(alertFields) }
           defaultBranchRef { name target { ... on Commit { committedDate messageHeadline statusCheckRollup { state
             contexts(first: 50) { pageInfo { hasNextPage } nodes { ... on CheckRun { id name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } }
           } } } }
@@ -137,6 +137,8 @@ public enum GitHub {
       }
     } }
     """
+
+    private static let alertFields = "totalCount nodes { number securityVulnerability { severity package { name ecosystem } firstPatchedVersion { identifier } } securityAdvisory { summary } }"
 
     private static let inboxQuery = """
     query {
@@ -162,6 +164,10 @@ public enum GitHub {
             repos += page.repos
             cursor = page.next
         } while cursor != nil
+
+        for index in repos.indices where repos[index].hasUnreadAlerts {
+            repos[index] = try await readingAllAlerts(repos[index], token: token)
+        }
 
         var inbox: Inbox?
         do {
@@ -328,12 +334,7 @@ public enum GitHub {
             if node.hasVulnerabilityAlertsEnabled == true, !refused.contains(index), let found = node.vulnerabilityAlerts {
                 let worst = found.nodes.compactMap { severity($0?.securityVulnerability.severity) }.max()
                 alerts = .open(count: found.totalCount, worst: worst)
-                advisories = found.nodes.compactMap { alert in
-                    guard let alert, let package = alert.securityVulnerability.package else { return nil }
-                    return Advisory(package: package.name, summary: alert.securityAdvisory?.summary ?? "",
-                                    severity: severity(alert.securityVulnerability.severity),
-                                    fixedIn: alert.securityVulnerability.firstPatchedVersion?.identifier, ecosystem: package.ecosystem)
-                }
+                advisories = self.advisories(found.nodes)
             }
             let commit = node.defaultBranchRef?.target
             let contexts = commit?.statusCheckRollup?.contexts
@@ -357,6 +358,47 @@ public enum GitHub {
         }
         let page = viewer.repositories.pageInfo
         return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
+    }
+
+    private static func advisories(_ nodes: [ReposData.Alert?]) -> [Advisory] {
+        nodes.compactMap { alert in
+            guard let alert, let package = alert.securityVulnerability.package else { return nil }
+            return Advisory(package: package.name, summary: alert.securityAdvisory?.summary ?? "",
+                            severity: severity(alert.securityVulnerability.severity),
+                            fixedIn: alert.securityVulnerability.firstPatchedVersion?.identifier, ecosystem: package.ecosystem,
+                            number: alert.number)
+        }
+    }
+
+    static func parseAlertPage(_ data: Data) throws -> (advisories: [Advisory], next: String?) {
+        let reply = try JSONDecoder().decode(Reply<AlertsData>.self, from: data)
+        guard reply.errors?.isEmpty ?? true, let found = reply.data?.repository?.vulnerabilityAlerts else {
+            throw Failure(reply.errors?.first?.message ?? "GitHub sent no data.")
+        }
+        return (advisories(found.nodes), found.pageInfo?.hasNextPage == true ? found.pageInfo?.endCursor : nil)
+    }
+
+    /// The repository with every alert, for one with more than the main query carries.
+    /// Left as it was, and shown as not all read, if GitHub cannot be asked.
+    private static func readingAllAlerts(_ repo: Repo, token: Token) async throws -> Repo {
+        do {
+            let query = "query($cursor: String) { \(try repositoryField(repo.id)) { vulnerabilityAlerts(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } \(alertFields) } } }"
+            var all: [Advisory] = []
+            var cursor: String?
+            repeat {
+                let page = try parseAlertPage(await graphQL(query, cursor: cursor, token: token))
+                all += page.advisories
+                cursor = page.next
+            } while cursor != nil
+            var repo = repo
+            repo.advisories = all
+            repo.alerts = .open(count: repo.alerts.count, worst: all.compactMap(\.severity).max())
+            return repo
+        } catch is SignedOut {
+            throw SignedOut()
+        } catch {
+            return repo
+        }
     }
 
     /// nil when any part is missing: a partial inbox must not read as "nothing waiting".
@@ -523,10 +565,12 @@ private struct ReposData: Decodable {
         var nodes: [PRNode?]
     }
     struct AlertList: Decodable {
+        var pageInfo: PageInfo?
         var totalCount: Int
         var nodes: [Alert?]
     }
     struct Alert: Decodable {
+        var number: Int?
         struct Vulnerability: Decodable {
             struct Package: Decodable {
                 var name: String
@@ -546,6 +590,11 @@ private struct ReposData: Decodable {
         var target: CommitNode?
     }
     var viewer: Viewer
+}
+
+private struct AlertsData: Decodable {
+    struct Repository: Decodable { var vulnerabilityAlerts: ReposData.AlertList? }
+    var repository: Repository?
 }
 
 private struct ReleaseNode: Decodable {

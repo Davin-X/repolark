@@ -28,7 +28,7 @@ Menu:
      ! web           1 critical alert                 ›
      ↗ docs #7       review requested                 ›
     DEPENDENCY UPDATES
-     ⇡ 4 ready to merge · 2 failing                   ›
+     ⇡ 4 passing · 2 failing                   ›
     WORTH A LOOK
      ! cli           2 low alerts                     ›
     ──────────────────────────────────────────────────
