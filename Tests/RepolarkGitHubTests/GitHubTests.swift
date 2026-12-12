@@ -227,4 +227,16 @@ final class GitHubTests: XCTestCase {
         partly.advisories.removeFirst()
         XCTAssertEqual(partly.riskyPackages[0].fixNote, "No fix available")
     }
+
+    func testReadsAPageOfAlerts() throws {
+        let data = Data("""
+        {"data":{"repository":{"vulnerabilityAlerts":{"totalCount":101,"pageInfo":{"hasNextPage":true,"endCursor":"c"},
+        "nodes":[{"number":7,"securityVulnerability":{"severity":"CRITICAL","package":{"name":"p","ecosystem":"NPM"}}}]}}}}
+        """.utf8)
+        let page = try GitHub.parseAlertPage(data)
+        XCTAssertEqual(page.advisories.map(\.number), [7])
+        XCTAssertEqual(page.advisories.map(\.severity), [.critical])
+        XCTAssertEqual(page.next, "c")
+        XCTAssertThrowsError(try GitHub.parseAlertPage(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
+    }
 }

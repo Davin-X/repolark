@@ -67,7 +67,7 @@ State is never shown by color alone: each one has a symbol and a word.
       x  api-server      main failing 3 days · lint
       ↗  docs #7         review requested
     DEPENDENCY UPDATES
-      3 updates          2 ready to merge · 1 failing
+      3 updates          2 passing · 1 failing
     WORTH A LOOK
       !  cli             2 alerts
     ─────────────────────────────

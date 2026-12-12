@@ -6,7 +6,7 @@ public enum CheckState: Sendable {
     case none, passing, failing, running
 }
 
-public enum Severity: Int, Sendable, Comparable {
+public enum Severity: Int, Codable, Sendable, Comparable {
     case low, moderate, high, critical
 
     public static func < (a: Severity, b: Severity) -> Bool { a.rawValue < b.rawValue }
@@ -23,9 +23,11 @@ public enum Alerts: Sendable, Equatable {
         if case .open(let count, _) = self { count } else { 0 }
     }
 
-    public var isSerious: Bool {
-        if case .open(_, let worst?) = self { worst >= .high } else { false }
+    public var worst: Severity? {
+        if case .open(_, let worst) = self { worst } else { nil }
     }
+
+    public var isSerious: Bool { worst.map { $0 >= .high } ?? false }
 }
 
 /// One security alert.
@@ -37,8 +39,11 @@ public struct Advisory: Sendable, Equatable {
     public var fixedIn: String?
     /// "NPM", "PIP"…: the same name in two of these is two packages.
     public var ecosystem: String?
+    /// The alert's number in its repository.
+    public var number: Int?
 
-    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil, ecosystem: String? = nil) {
+    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil, ecosystem: String? = nil, number: Int? = nil) {
+        self.number = number
         self.ecosystem = ecosystem
         self.package = package
         self.summary = summary

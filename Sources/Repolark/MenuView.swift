@@ -108,7 +108,7 @@ struct MenuView: View {
             HealthBar(parts: snapshot.health).padding(10).card()
         }
         if !account.changes.isEmpty {
-            SinceCard(changes: account.changes) { change in
+            SinceCard(changes: account.changes, markSeen: account.markSeen) { change in
                 dashboard.show(change, in: account.visible)
                 openDashboard()
             }
@@ -126,7 +126,7 @@ struct MenuView: View {
                     openDashboard()
                 } label: {
                     card(("shippingbox.fill", .secondary, "Dependency updates"), Text("^[\(menu.dependencyUpdates) update](inflect: true)"),
-                         "\(menu.updatesReady) ready to merge · \(menu.stuckUpdates.count) failing")
+                         "\(menu.updatesPassing) passing · \(menu.stuckUpdates.count) failing")
                 }
                 .buttonStyle(.plain)
                 ForEach(menu.stuckUpdates) { link($0) }

@@ -4,7 +4,10 @@ import XCTest
 private let url = URL(string: "https://example.com/me/a")!
 
 private func repo(_ checks: CheckState = .passing, alerts: Alerts = .zero, prs: [PullRequest] = []) -> Repo {
-    Repo(id: "me/a", url: url, checks: checks, alerts: alerts, pullRequests: prs)
+    var repo = Repo(id: "me/a", url: url, checks: checks, alerts: alerts, pullRequests: prs)
+    // All read, as GitHub sends them.
+    repo.advisories = Array(repeating: Advisory(package: "p", summary: ""), count: alerts.count)
+    return repo
 }
 
 private func pr(mine: Bool = false, update: Bool = false, checks: CheckState = .passing, conflicts: Bool = false) -> PullRequest {
@@ -69,7 +72,7 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(menu.needsYou.last?.note, "from sam")
         XCTAssertEqual(menu.worthALook.map(\.note), ["1 security alert · highest: low"])
         XCTAssertEqual(menu.dependencyUpdates, 2)
-        XCTAssertEqual(menu.updatesReady, 1)
+        XCTAssertEqual(menu.updatesPassing, 1)
         XCTAssertEqual(menu.stuckUpdates.map(\.note), ["conflicts"])
         XCTAssertEqual(menu.running, ["a"])
         XCTAssertEqual(menu.badge, 34)
@@ -103,6 +106,29 @@ final class RulesTests: XCTestCase {
         snapshot.repos[0].alerts = .open(count: 1, worst: .critical)
         XCTAssertEqual(Menu(snapshot, now: now).badge, 1)
         XCTAssertEqual(Menu(snapshot, now: now).heldSnoozes, [:])
+    }
+
+    func testASnoozedAlertComesBackWhenItGetsWorse() {
+        let now = Date(timeIntervalSince1970: 0)
+        var snapshot = Snapshot(account: "me", repos: [repo(alerts: .open(count: 1, worst: .moderate))], inbox: Inbox())
+        let row = Menu(snapshot, now: now).inbox[0]
+        snapshot.snoozed = [row.key: row.snoozed(until: now.addingTimeInterval(60))]
+        XCTAssertEqual(Menu(snapshot, now: now).snoozedCount, 1)
+        snapshot.repos[0].alerts = .open(count: 1, worst: .critical)
+        XCTAssertEqual(Menu(snapshot, now: now).snoozedCount, 0)
+        // Saved before severity was kept: still held, and given one.
+        snapshot.repos[0].alerts = .open(count: 1, worst: .moderate)
+        snapshot.snoozed[row.key]?.severity = nil
+        XCTAssertEqual(Menu(snapshot, now: now).heldSnoozes[row.key]?.severity, .moderate)
+    }
+
+    func testOnlyPassingUpdatesCountAsPassing() {
+        var draft = pr(update: true)
+        draft.isDraft = true
+        let prs = [draft, pr(update: true, checks: .none), pr(update: true)]
+        let menu = Menu(Snapshot(account: "me", repos: [repo(prs: prs)], inbox: Inbox()))
+        XCTAssertEqual(menu.dependencyUpdates, 3)
+        XCTAssertEqual(menu.updatesPassing, 1)
     }
 
     func testFailingSinceSurvivesNewCommits() {
@@ -203,6 +229,31 @@ final class RulesTests: XCTestCase {
         // Rebuilding, with alerts unreadable: remember both, so neither is announced again.
         XCTAssertEqual(news(in: [repo(.running, alerts: .unavailable)], since: first.remember).remember, first.remember)
         XCTAssertEqual(news(in: [repo()], since: first.remember).remember, [])
+    }
+
+    func testEachNewSeriousAlertIsAnnouncedOnce() {
+        func alerted(_ numbers: [Int], of count: Int? = nil) -> Repo {
+            var result = repo(alerts: .open(count: count ?? numbers.count, worst: .high))
+            result.advisories = numbers.map { Advisory(package: "p", summary: "", severity: .high, number: $0) }
+            return result
+        }
+        let first = news(in: [alerted([1])], since: [])
+        XCTAssertEqual(first.new.count, 1)
+        XCTAssertEqual(news(in: [alerted([1])], since: first.remember).new, [])
+        let second = news(in: [alerted([1, 2])], since: first.remember)
+        XCTAssertEqual(second.new.map(\.message), ["has another serious security alert"])
+        XCTAssertEqual(news(in: [alerted([1, 2])], since: second.remember).new, [])
+        // Only part read: the rest is still known afterwards.
+        let part = news(in: [alerted([1], of: 2)], since: second.remember)
+        XCTAssertEqual(news(in: [alerted([1, 2])], since: part.remember).new, [])
+        // Seen by a version without numbers: no burst after the update.
+        XCTAssertEqual(news(in: [alerted([1, 2])], since: ["me/a alerts"]).new, [])
+    }
+
+    func testAlertsNotAllReadSaySo() {
+        var part = repo(alerts: .open(count: 2, worst: .low))
+        part.advisories.removeLast()
+        XCTAssertEqual(part.alertSummary, "2 security alerts · highest: low (not all read)")
     }
 
     func testDashboardList() {
