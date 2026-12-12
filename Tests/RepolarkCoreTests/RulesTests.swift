@@ -297,4 +297,32 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual(found.first?.package.fixedIn, "10.0")
         XCTAssertEqual(found.first?.package.worst, .high)
     }
+
+    func testBillingBlockIsOneRowAndNotBrokenCode() {
+        let billing = FailureReason(messages: ["The job was not started because recent account payments have failed or your spending limit needs to be increased."])
+        func repo(_ name: String, checks: [String]) -> Repo {
+            Repo(id: "me/\(name)", url: URL(string: "https://github.com/me/\(name)")!, checks: .failing, alerts: .zero,
+                 checkRuns: checks.map { Check(name: $0, id: $0) })
+        }
+        let repos = [repo("a", checks: ["x"]), repo("b", checks: ["y"]), repo("c", checks: ["z", "code"])]
+        let reasons = ["x": billing, "y": billing, "z": billing, "code": FailureReason(step: "Test", messages: ["boom"])]
+        let snapshot = Snapshot(account: "me", repos: repos, inbox: Inbox()).explained(by: reasons)
+
+        let menu = Menu(snapshot)
+        XCTAssertEqual(menu.needsYou.map(\.title), ["Billing is blocking 2 repos", "c"], "one real failure keeps a repo of its own")
+        XCTAssertEqual(menu.needsYou[0].url.absoluteString, "https://github.com/settings/billing")
+        XCTAssertEqual(menu.badge, 2)
+        XCTAssertFalse(menu.isAllClear)
+
+        let blocked = news(in: snapshot.repos, since: [])
+        XCTAssertEqual(blocked.new.map(\.repo), ["me/a", "me/c"], "said once for both")
+        XCTAssertEqual(news(in: snapshot.repos, since: blocked.remember).new, [])
+        XCTAssertEqual(news(in: snapshot.repos, since: [], account: "me").new[0].url.absoluteString, "https://github.com/settings/billing")
+        XCTAssertEqual(news(in: snapshot.repos, since: [], muted: ["me/a"]).new.map(\.repo), ["me/b", "me/c"])
+        // Once billing is fixed, a failure in the code is news.
+        let real = Snapshot(account: "me", repos: [repo("a", checks: ["code"])], inbox: Inbox()).explained(by: reasons)
+        XCTAssertEqual(news(in: real.repos, since: blocked.remember).new.map(\.message), ["main is failing"])
+        // A reason we have not got is a failure, never a billing block.
+        XCTAssertFalse(Snapshot(account: "me", repos: repos, inbox: Inbox()).explained(by: [:]).repos[0].isBillingBlocked)
+    }
 }

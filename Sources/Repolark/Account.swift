@@ -25,7 +25,7 @@ import ServiceManagement
     private var downloadsChecked = Date.distantPast
     private var lookingSince: Date?
     /// By check id. A finished run never changes, so each is asked once.
-    private(set) var reasons: [String: FailureReason] = [:]
+    private(set) var reasons: [String: FailureReason] = [:] { didSet { update() } }
     /// By pull request address.
     private(set) var changeSizes: [URL: ChangeSize] = [:]
     private(set) var problem: String?
@@ -42,7 +42,7 @@ import ServiceManagement
     private var snoozed: [String: Snooze] = Account.stored("snoozed") ?? [:] { didSet { update() } }
 
     private func update() {
-        snapshot = fetched?.ignoring(ignored)
+        snapshot = fetched?.explained(by: reasons).ignoring(ignored)
         var shown = snapshot?.muting(muted)
         shown?.snoozed = snoozed
         visible = shown
@@ -202,6 +202,10 @@ import ServiceManagement
             let since = UserDefaults.standard.dictionary(forKey: "failingSince") as? [String: Date] ?? [:]
             let (fresh, kept) = answer.remembering(since)
             UserDefaults.standard.set(kept, forKey: "failingSince")
+            // Before anything is shown or announced, so a billing block is never called a broken build.
+            // shortcut: if this one request fails, the block is announced as a failure; retry it if that is seen.
+            await learn(fresh.repos.filter { $0.checks == .failing }, token: current)
+            guard started == session else { return }
             fetched = fresh
             if let visible {
                 snoozed = RepolarkCore.Menu(visible).heldSnoozes
@@ -223,12 +227,19 @@ import ServiceManagement
 
     /// Finds out why the failed checks of one repository failed.
     func explain(_ repo: Repo) async {
-        let ids = repo.failedChecks.compactMap(\.id).filter { reasons[$0] == nil }
-        guard !ids.isEmpty, let token else { return }
+        guard let token else { return }
+        await learn([repo], token: token)
+    }
+
+    private func learn(_ repos: [Repo], token: GitHub.Token) async {
+        let ids = repos.flatMap(\.failedChecks).compactMap(\.id).filter { reasons[$0] == nil }
         let started = session
-        // If this fails the check still links to its log, and the next look asks again.
-        guard let found = try? await GitHub.reasons(ids, token: token), started == session else { return }
-        reasons.merge(found) { $1 }
+        // GitHub takes at most 100 ids at once.
+        for first in stride(from: 0, to: ids.count, by: 100) {
+            // If this fails the check still links to its log, and the next look asks again.
+            guard let found = try? await GitHub.reasons(Array(ids[first...].prefix(100)), token: token), started == session else { return }
+            reasons.merge(found) { $1 }
+        }
     }
 
     /// Asked every time you open a repository, because download counts keep moving.
@@ -319,7 +330,7 @@ import ServiceManagement
     private func announce(_ fresh: Snapshot) {
         let seen = UserDefaults.standard.stringArray(forKey: "seen").map(Set.init)
         // Muted repositories are remembered too, so unmuting one does not announce old news.
-        let found = news(in: fresh.repos, reviews: fresh.inbox?.reviewRequests, since: seen)
+        let found = news(in: fresh.repos, reviews: fresh.inbox?.reviewRequests, since: seen, muted: muted, account: fresh.account)
         UserDefaults.standard.set(found.remember.sorted(), forKey: "seen")
         for breakage in found.new where !muted.contains(breakage.repo) {
             Notifier.shared.post(breakage)

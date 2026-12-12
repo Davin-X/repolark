@@ -5,7 +5,8 @@ extension Snapshot {
     /// Made-up repositories, for working on the screens: `Repolark --demo`.
     static var demoReasons: [String: FailureReason] {
         ["lint": FailureReason(step: "Run linter", messages: ["src/limit.js:14 'window' is assigned but never used"]),
-         "e2e": FailureReason(step: "Run browser tests", messages: ["Timed out waiting for the sign-in button"])]
+ "e2e": FailureReason(step: "Run browser tests", messages: ["Timed out waiting for the sign-in button"]),
+         "billing": FailureReason(messages: ["The job was not started because recent account payments have failed or your spending limit needs to be increased."])]
     }
 
     static var demoReleases: [String: ReleaseHistory] {
@@ -45,6 +46,10 @@ extension Snapshot {
                  checkRuns: [Check(name: "lint", id: "lint"), Check(name: "e2e", id: "e2e"), Check(name: "build", state: .passing)],
                  lastCommit: "Add rate limiting", lastCommitDate: Date().addingTimeInterval(-3 * 86400),
                  failingSince: Date().addingTimeInterval(-3 * 86400)),
+            Repo(id: "octocat/billing-api", url: url("billing-api"), checks: .failing, alerts: .zero,
+                 checkRuns: [Check(name: "test", id: "billing")]),
+            Repo(id: "octocat/worker", url: url("worker"), checks: .failing, alerts: .zero,
+                 checkRuns: [Check(name: "test", id: "billing")]),
             Repo(id: "octocat/cli", url: url("cli"), checks: .passing, alerts: .open(count: 1, worst: .moderate), pullRequests: [
                 PullRequest(repo: "octocat/cli", number: 12, url: url("cli/pull/12"), isDependencyUpdate: true, checks: .passing,
                             title: "Bump swift-argument-parser to 1.5", author: "dependabot", isApproved: true,

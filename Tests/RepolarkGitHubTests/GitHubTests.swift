@@ -143,6 +143,18 @@ final class GitHubTests: XCTestCase {
         XCTAssertThrowsError(try GitHub.parseReasons(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
     }
 
+    /// GitHub's own answer for a job it never started, so the wording we match is the one it sends.
+    func testABillingBlockIsRecognised() throws {
+        let data = #"""
+        {"data":{"nodes":[{"id":"a","steps":{"nodes":[]},"annotations":{"nodes":[
+        {"message":"The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings","annotationLevel":"FAILURE"},
+        {"message":"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.","annotationLevel":"NOTICE"}]}}]}}
+        """#
+        let repo = Repo(id: "me/a", url: URL(string: "https://github.com/me/a")!, checks: .failing, checkRuns: [Check(name: "test", id: "a")])
+        let snapshot = Snapshot(account: "me", repos: [repo], inbox: nil).explained(by: try GitHub.parseReasons(Data(data.utf8)))
+        XCTAssertTrue(snapshot.repos[0].isBillingBlocked)
+    }
+
     func testAPreReleaseOnlyRepositoryStillHasARelease() throws {
         let beta = #""newest":{"nodes":[{"tagName":"v1-beta","url":"https://github.com/me/a","isPrerelease":true}]},"#
         let json = repo().replacingOccurrences(of: #""pullRequests":{"#, with: beta + #""pullRequests":{"totalCount":25,"#)

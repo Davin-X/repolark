@@ -161,7 +161,7 @@ struct MenuView: View {
         .help("\(row.note)\nRight-click to snooze or mute")
         .contextMenu {
             SnoozeMenu(account: account, row: row)
-            Button("Mute \(row.repo)") { account.setMuted(row.repo, true) }
+            if row.group == nil { Button("Mute \(row.repo)") { account.setMuted(row.repo, true) } }
         }
     }
 
