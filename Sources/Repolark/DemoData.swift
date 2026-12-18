@@ -63,19 +63,24 @@ extension Snapshot {
                 PullRequest(repo: "octocat/cli", number: 9, url: url("cli/pull/9"), checks: .failing,
                             title: "Add a --json flag", author: "hubot",
                             updated: Date().addingTimeInterval(-2 * 86400), branch: "json-flag", base: "main"),
-            ], advisories: [
+            ], checkRuns: [Check(name: "test", state: .passing)], advisories: [
                 Advisory(package: "lodash", summary: "Prototype pollution", severity: .moderate, fixedIn: "4.17.20"),
             ], stars: 1240, forks: 86),
-            Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 3, worst: .high), advisories: [
+            Repo(id: "octocat/web", url: url("web"), checks: .passing, alerts: .open(count: 3, worst: .high),
+                 checkRuns: [Check(name: "build", state: .passing)], advisories: [
                 Advisory(package: "lodash", summary: "Command injection in template", severity: .high, fixedIn: "4.17.21"),
                 Advisory(package: "lodash", summary: "Regular expression denial of service", severity: .moderate, fixedIn: "4.17.21"),
                 Advisory(package: "request", summary: "Server-side request forgery", severity: .moderate),
             ], stars: 95, forks: 16),
-            Repo(id: "octocat/mobile", url: url("mobile"), checks: .running, stars: 0, forks: 0),
+            Repo(id: "octocat/mobile", url: url("mobile"), checks: .running,
+                 checkRuns: [Check(name: "ios", state: .running)], stars: 0, forks: 0),
             Repo(id: "octocat/docs-site", url: url("docs-site"), checks: .passing, alerts: .zero,
+                 checkRuns: [Check(name: "build", state: .passing)],
                  latestRelease: demoReleases["octocat/docs-site"]?.recent.first, stars: 64, forks: 11),
-            Repo(id: "octocat/design-system", url: url("design-system"), checks: .passing, alerts: .zero, stars: 310, forks: 29),
-            Repo(id: "octocat/infra", url: url("infra"), checks: .passing, alerts: .zero),
+            Repo(id: "octocat/design-system", url: url("design-system"), checks: .passing, alerts: .zero,
+                 checkRuns: [Check(name: "build", state: .passing)], stars: 310, forks: 29),
+            Repo(id: "octocat/infra", url: url("infra"), checks: .passing, alerts: .zero,
+                 checkRuns: [Check(name: "validate", state: .passing)]),
         ], inbox: Inbox(reviewRequests: [PullRequest(repo: "octocat/docs", number: 7, url: url("docs/pull/7"),
                                                       title: "Rewrite the install guide", author: "hubot")]))
     }
