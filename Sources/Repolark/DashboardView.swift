@@ -580,7 +580,7 @@ struct DashboardView: View {
             }
             if let forks {
                 if leadingDot || stars != nil { Text("·").accessibilityHidden(true) }
-                repoCount(forks, symbol: "tuningfork", singular: "fork", plural: "forks")
+                repoCount(forks, symbol: "arrow.triangle.branch", singular: "fork", plural: "forks")
             }
         }
     }
