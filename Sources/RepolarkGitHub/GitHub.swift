@@ -147,6 +147,15 @@ public enum GitHub {
     }
     """
 
+    private static let issuesQuery = """
+    query {
+      unanswered: search(type: ISSUE, first: 100, query: "is:issue is:open archived:false user:@me -author:@me comments:0 sort:created-desc") {
+        issueCount
+        nodes { ... on Issue { number title url createdAt author { login } repository { nameWithOwner } } }
+      }
+    }
+    """
+
     private static let prFields = """
     number title url mergeable reviewDecision isDraft updatedAt headRefName baseRefName author { login } repository { nameWithOwner } \
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -176,6 +185,21 @@ public enum GitHub {
             throw SignedOut()
         } catch {
             // The repositories are still worth showing; the menu says reviews were not checked.
+        }
+        if var found = inbox {
+            var issues: (issues: [Issue], count: Int)?
+            do {
+                if try await canReadIssues(account: account, repos: repos, token: token) {
+                    issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
+                }
+            } catch is SignedOut {
+                throw SignedOut()
+            } catch {
+                // The GitHub App may not have Issues permission yet, or the lookup failed; the menu says issues are unavailable.
+            }
+            found.unansweredIssues = issues?.issues
+            found.unansweredIssueCount = issues?.count ?? 0
+            inbox = found
         }
         return Snapshot(account: account, repos: repos, inbox: inbox, avatar: avatar)
     }
@@ -415,6 +439,61 @@ public enum GitHub {
         return Inbox(reviewRequests: found.reviews.nodes.compactMap { $0?.pullRequest(account: account) },
                      reviewRequestCount: found.reviews.issueCount,
                      mineElsewhere: found.elsewhere.nodes.compactMap { $0?.pullRequest(account: account) })
+    }
+
+    /// nil when missing or refused: unavailable issues must not read as zero.
+    static func parseIssues(_ data: Data) -> (issues: [Issue], count: Int)? {
+        guard let reply = try? JSONDecoder().decode(Reply<IssuesData>.self, from: data),
+              reply.errors?.isEmpty ?? true, let found = reply.data?.unanswered else { return nil }
+        return (found.nodes.compactMap { $0?.issue }, found.issueCount)
+    }
+
+    struct Installation: Decodable {
+        struct Account: Decodable { var login: String }
+        var account: Account?
+        var permissions: [String: String]?
+
+        var canReadIssues: Bool {
+            permissions?["issues"] == "read" || permissions?["issues"] == "write"
+        }
+    }
+
+    struct InstallationsPage: Decodable {
+        var totalCount: Int
+        var installations: [Installation]
+    }
+
+    static func parseInstallations(_ data: Data) throws -> InstallationsPage {
+        try decoder.decode(InstallationsPage.self, from: data)
+    }
+
+    /// True only when the user's own installations all grant "issues" (or the user has no own repos).
+    static func canReadIssues(in pages: [InstallationsPage], account: String, repos: [Repo]) -> Bool {
+        guard let totalCount = pages.last?.totalCount else { return false }
+        let all = pages.flatMap(\.installations)
+        guard all.count >= totalCount else { return false }
+        let matching = all.filter { $0.account?.login.caseInsensitiveCompare(account) == .orderedSame }
+        if !matching.isEmpty { return matching.allSatisfy(\.canReadIssues) }
+        return !repos.contains { $0.owner.caseInsensitiveCompare(account) == .orderedSame }
+    }
+
+    private static func canReadIssues(account: String, repos: [Repo], token: Token) async throws -> Bool {
+        var pages: [InstallationsPage] = []
+        var fetched = 0
+        var totalCount = 0
+        var page = 1
+        repeat {
+            var request = URLRequest(url: URL(string: "https://api.github.com/user/installations?per_page=100&page=\(page)")!)
+            request.setValue("Bearer \(token.access)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let parsed = try parseInstallations(try await send(request))
+            pages.append(parsed)
+            fetched += parsed.installations.count
+            totalCount = parsed.totalCount
+            page += 1
+            if parsed.installations.isEmpty { break }
+        } while fetched < totalCount
+        return canReadIssues(in: pages, account: account, repos: repos)
     }
 
     static func checks(_ state: String?) -> CheckState {
@@ -673,4 +752,29 @@ private struct InboxData: Decodable {
     }
     var reviews: Search
     var elsewhere: Search
+}
+
+private struct IssueNode: Decodable {
+    struct Author: Decodable { var login: String }
+    struct Repository: Decodable { var nameWithOwner: String }
+
+    var number: Int
+    var title: String?
+    var url: URL
+    var createdAt: String?
+    var author: Author?
+    var repository: Repository
+
+    var issue: Issue {
+        Issue(repo: repository.nameWithOwner, number: number, title: title ?? "", url: url,
+              author: author?.login ?? "", created: createdAt.flatMap { ISO8601DateFormatter().date(from: $0) })
+    }
+}
+
+private struct IssuesData: Decodable {
+    struct Search: Decodable {
+        var issueCount: Int
+        var nodes: [IssueNode?]
+    }
+    var unanswered: Search?
 }

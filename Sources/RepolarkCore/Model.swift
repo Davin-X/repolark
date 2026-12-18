@@ -321,17 +321,46 @@ extension Snapshot {
     }
 }
 
-/// Pull requests outside your own repositories.
+/// An open issue written by someone else with no comments yet.
+public struct Issue: Sendable, Equatable {
+    /// "owner/name"
+    public var repo: String
+    public var number: Int
+    public var title: String
+    public var url: URL
+    public var author: String
+    public var created: Date?
+
+    public init(repo: String, number: Int, title: String, url: URL, author: String = "", created: Date? = nil) {
+        self.repo = repo
+        self.number = number
+        self.title = title
+        self.url = url
+        self.author = author
+        self.created = created
+    }
+
+    public var label: String { "\(repo.split(separator: "/").last ?? "") #\(number)" }
+}
+
+/// Pull requests outside your own repositories, plus unanswered issues on yours.
 public struct Inbox: Sendable {
     public var reviewRequests: [PullRequest]
     /// The service's total, which can be more than the requests fetched.
     public var reviewRequestCount: Int
     public var mineElsewhere: [PullRequest]
+    /// nil when issues could not be read; never treat this as zero.
+    public var unansweredIssues: [Issue]?
+    /// The service's total, which can be more than the issues fetched.
+    public var unansweredIssueCount: Int
 
-    public init(reviewRequests: [PullRequest] = [], reviewRequestCount: Int? = nil, mineElsewhere: [PullRequest] = []) {
+    public init(reviewRequests: [PullRequest] = [], reviewRequestCount: Int? = nil, mineElsewhere: [PullRequest] = [],
+                unansweredIssues: [Issue]? = [], unansweredIssueCount: Int? = nil) {
         self.reviewRequests = reviewRequests
         self.reviewRequestCount = reviewRequestCount ?? reviewRequests.count
         self.mineElsewhere = mineElsewhere
+        self.unansweredIssues = unansweredIssues
+        self.unansweredIssueCount = unansweredIssueCount ?? unansweredIssues?.count ?? 0
     }
 }
 

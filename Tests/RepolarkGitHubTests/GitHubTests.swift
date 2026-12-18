@@ -149,6 +149,54 @@ final class GitHubTests: XCTestCase {
         XCTAssertNil(GitHub.parseInbox(Data("{}".utf8), account: "me"))
     }
 
+    func testUnansweredIssues() {
+        let node = #"{"number":14,"title":"Bug","url":"https://github.com/me/a/issues/14","createdAt":"2026-12-11T10:00:00Z","author":{"login":"hubot"},"repository":{"nameWithOwner":"me/a"}}"#
+        let ghost = #"{"number":15,"title":"Ghost","url":"https://github.com/me/a/issues/15","createdAt":"2026-12-11T10:00:00Z","author":null,"repository":{"nameWithOwner":"me/a"}}"#
+        let present = #"{"data":{"unanswered":{"issueCount":120,"nodes":[\#(node),\#(ghost)]}}}"#
+        let parsed = GitHub.parseIssues(Data(present.utf8))
+        XCTAssertEqual(parsed?.count, 120)
+        XCTAssertEqual(parsed?.issues.count, 2)
+        XCTAssertEqual(parsed?.issues.first, Issue(repo: "me/a", number: 14, title: "Bug",
+                                                  url: URL(string: "https://github.com/me/a/issues/14")!,
+                                                  author: "hubot", created: Date(timeIntervalSince1970: 1_796_983_200)))
+        XCTAssertEqual(parsed?.issues.last?.author, "")
+
+        let none = #"{"data":{"unanswered":{"issueCount":0,"nodes":[]}}}"#
+        let empty = GitHub.parseIssues(Data(none.utf8))
+        XCTAssertEqual(empty?.count, 0)
+        XCTAssertEqual(empty?.issues, [])
+
+        let refused = #"{"data":{"unanswered":null},"errors":[{"message":"Resource not accessible by integration"}]}"#
+        XCTAssertNil(GitHub.parseIssues(Data(refused.utf8)))
+        XCTAssertNil(GitHub.parseIssues(Data("{}".utf8)))
+    }
+
+    func testIssuesPermissionFromInstallations() throws {
+        let ownRepo = [Repo(id: "me/a", url: URL(string: "https://github.com/me/a")!)]
+        func page(_ installations: String, total: Int? = nil) throws -> GitHub.InstallationsPage {
+            let count = total ?? installations.components(separatedBy: #""account""#).count - 1
+            return try GitHub.parseInstallations(Data(#"{"total_count":\#(count),"installations":[\#(installations)]}"#.utf8))
+        }
+        let granted = #"{"account":{"login":"me"},"permissions":{"contents":"read","issues":"read"}}"#
+        let write = #"{"account":{"login":"me"},"permissions":{"issues":"write"}}"#
+        let missing = #"{"account":{"login":"me"},"permissions":{"contents":"read"}}"#
+        let orgMissing = #"{"account":{"login":"other-org"},"permissions":{"contents":"read"}}"#
+
+        // Granted (read or write), even across pages or when an unrelated org installation lacks issues.
+        XCTAssertTrue(try GitHub.canReadIssues(in: [page("\(granted),\(orgMissing)")], account: "me", repos: ownRepo))
+        XCTAssertTrue(try GitHub.canReadIssues(in: [page(orgMissing, total: 2), page(granted, total: 2)], account: "me", repos: ownRepo))
+        XCTAssertTrue(try GitHub.canReadIssues(in: [page(write)], account: "me", repos: ownRepo))
+
+        // Missing: user's installation lacks "issues", or user's repo has no matching installation.
+        XCTAssertFalse(try GitHub.canReadIssues(in: [page(missing)], account: "me", repos: ownRepo))
+        XCTAssertFalse(try GitHub.canReadIssues(in: [page(orgMissing)], account: "me", repos: ownRepo))
+
+        // Failed lookup: empty response list, malformed JSON, or truncated page.
+        XCTAssertFalse(GitHub.canReadIssues(in: [], account: "me", repos: ownRepo))
+        XCTAssertThrowsError(try GitHub.parseInstallations(Data("not-json".utf8)))
+        XCTAssertFalse(try GitHub.canReadIssues(in: [page(granted, total: 2)], account: "me", repos: ownRepo))
+    }
+
     func testToken() throws {
         let now = Date(timeIntervalSince1970: 0)
         func parse(_ json: String) throws -> GitHub.Poll { try GitHub.parseToken(Data(json.utf8), now: now) }
