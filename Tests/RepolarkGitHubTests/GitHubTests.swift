@@ -149,6 +149,28 @@ final class GitHubTests: XCTestCase {
         XCTAssertNil(GitHub.parseInbox(Data("{}".utf8), account: "me"))
     }
 
+    func testUnansweredIssues() {
+        let node = #"{"number":14,"title":"Bug","url":"https://github.com/me/a/issues/14","createdAt":"2026-12-11T10:00:00Z","author":{"login":"hubot"},"repository":{"nameWithOwner":"me/a"}}"#
+        let ghost = #"{"number":15,"title":"Ghost","url":"https://github.com/me/a/issues/15","createdAt":"2026-12-11T10:00:00Z","author":null,"repository":{"nameWithOwner":"me/a"}}"#
+        let present = #"{"data":{"unanswered":{"issueCount":120,"nodes":[\#(node),\#(ghost)]}}}"#
+        let parsed = GitHub.parseIssues(Data(present.utf8))
+        XCTAssertEqual(parsed?.count, 120)
+        XCTAssertEqual(parsed?.issues.count, 2)
+        XCTAssertEqual(parsed?.issues.first, Issue(repo: "me/a", number: 14, title: "Bug",
+                                                  url: URL(string: "https://github.com/me/a/issues/14")!,
+                                                  author: "hubot", created: Date(timeIntervalSince1970: 1_796_983_200)))
+        XCTAssertEqual(parsed?.issues.last?.author, "")
+
+        let none = #"{"data":{"unanswered":{"issueCount":0,"nodes":[]}}}"#
+        let empty = GitHub.parseIssues(Data(none.utf8))
+        XCTAssertEqual(empty?.count, 0)
+        XCTAssertEqual(empty?.issues, [])
+
+        let refused = #"{"data":{"unanswered":null},"errors":[{"message":"Resource not accessible by integration"}]}"#
+        XCTAssertNil(GitHub.parseIssues(Data(refused.utf8)))
+        XCTAssertNil(GitHub.parseIssues(Data("{}".utf8)))
+    }
+
     func testToken() throws {
         let now = Date(timeIntervalSince1970: 0)
         func parse(_ json: String) throws -> GitHub.Poll { try GitHub.parseToken(Data(json.utf8), now: now) }

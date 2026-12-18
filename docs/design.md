@@ -28,6 +28,7 @@ A working prototype already does everything marked MVP, for GitHub only.
 | Security alerts by severity | MVP |
 | Your pull requests with conflicts, failing checks or requested changes | MVP |
 | Dependency update pull requests, collapsed into one line | MVP |
+| Unanswered issues on your repositories (read-only Issues access) | MVP |
 | Notification when something newly breaks | MVP |
 | Mute a repository | MVP |
 | Dashboard window: profile panel, filters, repos grouped by state | MVP |

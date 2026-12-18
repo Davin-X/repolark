@@ -119,6 +119,8 @@ struct DashboardView: View {
                     SignInView(account: account).frame(maxWidth: 340)
                 } else if let selected, let pr = account.snapshot?.pullRequest(at: selected.url) {
                     detail(selected, pr)
+                } else if let selected, let issue = account.snapshot?.issue(at: selected.url) {
+                    detail(selected, issue)
                 } else if let selected {
                     detail(selected)
                 } else {
@@ -204,7 +206,7 @@ struct DashboardView: View {
             // Like the other counts, whatever you search for.
             return (account.snapshot?.pullRequestRepos(filter, muted: account.muted) ?? []).reduce(0) { $0 + $1.pullRequests.count + $1.unlistedPullRequests }
         }
-        if filter == .inbox { return account.visible.map { RepolarkCore.Menu($0).inbox.count } ?? 0 }
+        if filter == .inbox { return account.visible.map { let menu = RepolarkCore.Menu($0); return menu.inbox.count + menu.unlistedIssues } ?? 0 }
         return account.snapshot?.repos(filter, muted: account.muted).count ?? 0
     }
 
@@ -213,6 +215,9 @@ struct DashboardView: View {
             if let problem = account.problem {
                 let age = account.updated.map { " · data from \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
                 Label(problem + age, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
+            }
+            if filter == .inbox, account.visible.map({ RepolarkCore.Menu($0).issuesUnavailable }) == true {
+                Label("Issues are unavailable.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
             if filter == .releases, let week = weekOfDownloads {
                 Text(week).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(8)
@@ -252,7 +257,14 @@ struct DashboardView: View {
                     if let entry = entries.first(where: { ids.contains($0.id) }) { openURL(entry.url) }
                 }
             }
-            let snoozed = account.visible.map { RepolarkCore.Menu($0).snoozedCount } ?? 0
+            let menu = account.visible.map { RepolarkCore.Menu($0) }
+            let unlistedIssues = menu?.unlistedIssues ?? 0
+            if filter == .inbox && unlistedIssues > 0 {
+                Link("\(unlistedIssues) more unanswered \(unlistedIssues == 1 ? "issue" : "issues") on GitHub ↗",
+                     destination: URL(string: "https://github.com/issues?q=is%3Aissue+is%3Aopen+archived%3Afalse+user%3A%40me+-author%3A%40me+comments%3A0")!)
+                    .font(.callout).padding(8)
+            }
+            let snoozed = menu?.snoozedCount ?? 0
             if filter == .inbox && snoozed > 0 {
                 Button("\(snoozed) snoozed · Show again") { account.wakeSnoozed() }
                     .buttonStyle(.link).font(.callout).padding(8)
@@ -469,6 +481,24 @@ struct DashboardView: View {
         }
         // Again after an update, which may have changed the size.
         .task(id: "\(pr.url) \(pr.updated?.description ?? "")") { await account.loadChangeSize(pr) }
+    }
+
+    private func detail(_ entry: Entry, _ issue: Issue) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                let by = issue.author.isEmpty ? "" : " by \(issue.author)"
+                let when = issue.created.map { " · opened \($0.formatted(.relative(presentation: .named)))" } ?? ""
+                header(entry, title: issue.title.isEmpty ? issue.label : issue.title,
+                       subtitle: "\(issue.repo) #\(String(issue.number))\(by)\(when)")
+                section("Status", "info.circle", .secondary) {
+                    Text("No comments yet")
+                    Link("Open issue on GitHub ↗", destination: issue.url)
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func subtitle(_ repo: Repo) -> String {

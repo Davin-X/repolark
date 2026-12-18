@@ -310,6 +310,61 @@ final class RulesTests: XCTestCase {
         let inbox = Inbox(reviewRequestCount: 2)
         XCTAssertEqual(RepolarkCore.Menu(Snapshot(account: "me", repos: [], inbox: inbox)).summary, "2 need you · 0 repos")
     }
+
+    func testUnansweredIssues() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let first = Issue(repo: "me/a", number: 14, title: "Bug",
+                          url: URL(string: "https://example.com/me/a/issues/14")!,
+                          author: "hubot", created: now.addingTimeInterval(-2 * 3600))
+        let second = Issue(repo: "me/b", number: 3, title: "Docs",
+                           url: URL(string: "https://example.com/me/b/issues/3")!,
+                           author: "sam", created: now.addingTimeInterval(-3 * 86400))
+
+        // Present, including more on GitHub than fetched.
+        let snapshot = Snapshot(account: "me", repos: [repo()], inbox: Inbox(unansweredIssues: [first], unansweredIssueCount: 15))
+        let menu = Menu(snapshot, now: now)
+        XCTAssertEqual(menu.needsYou.map(\.kind), [.issue])
+        XCTAssertEqual(menu.needsYou[0].title, "Bug")
+        XCTAssertEqual(menu.needsYou[0].note, "a #14 · by hubot · 2 hours ago")
+        XCTAssertEqual(menu.unlistedIssues, 14)
+        XCTAssertEqual(menu.badge, 15)
+        XCTAssertFalse(menu.issuesUnavailable)
+        XCTAssertFalse(menu.isAllClear)
+        XCTAssertEqual(snapshot.issue(at: first.url), first)
+
+        // None.
+        let none = Menu(Snapshot(account: "me", repos: [repo()], inbox: Inbox(unansweredIssues: [])), now: now)
+        XCTAssertFalse(none.issuesUnavailable)
+        XCTAssertEqual(none.badge, 0)
+        XCTAssertTrue(none.isAllClear)
+
+        // Refused / unavailable: never zero or all clear.
+        let refused = Menu(Snapshot(account: "me", repos: [repo()], inbox: Inbox(unansweredIssues: nil)), now: now)
+        XCTAssertTrue(refused.issuesUnavailable)
+        XCTAssertFalse(refused.isAllClear)
+
+        // Snoozed: stays asleep even as the age ticks forward, until its time expires.
+        var snoozedSnapshot = Snapshot(account: "me", repos: [repo()], inbox: Inbox(unansweredIssues: [first]))
+        let row = Menu(snoozedSnapshot, now: now).inbox[0]
+        snoozedSnapshot.snoozed = [row.key: row.snoozed(until: now.addingTimeInterval(7200))]
+        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(3600)).badge, 0)
+        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(3600)).snoozedCount, 1)
+        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(7201)).badge, 1)
+
+        // Muted: drops matching repository's issues and lowers the total.
+        let withMuted = Snapshot(account: "me", repos: [repo()],
+                                 inbox: Inbox(unansweredIssues: [first, second], unansweredIssueCount: 10)).muting(["me/a"])
+        XCTAssertEqual(withMuted.inbox?.unansweredIssues, [second])
+        XCTAssertEqual(withMuted.inbox?.unansweredIssueCount, 9)
+
+        // Notifications: already-open issues on first load are remembered, only new ones notify once; refused keeps seen.
+        let initial = news(in: [], issues: [first], since: [])
+        XCTAssertEqual(initial.new, [])
+        let next = news(in: [], issues: [first, second], since: initial.remember)
+        XCTAssertEqual(next.new.map(\.url), [second.url])
+        XCTAssertEqual(news(in: [], issues: [first, second], since: next.remember).new, [])
+        XCTAssertEqual(news(in: [], issues: nil, since: next.remember).remember, next.remember)
+    }
 }
 
 final class HealthTests: XCTestCase {

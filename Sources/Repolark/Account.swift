@@ -333,7 +333,8 @@ import ServiceManagement
     private func announce(_ fresh: Snapshot) {
         let seen = UserDefaults.standard.stringArray(forKey: "seen").map(Set.init)
         // Muted repositories are remembered too, so unmuting one does not announce old news.
-        let found = news(in: fresh.repos, reviews: fresh.inbox?.reviewRequests, since: seen, muted: muted, account: fresh.account)
+        let found = news(in: fresh.repos, reviews: fresh.inbox?.reviewRequests, issues: fresh.inbox?.unansweredIssues,
+                         since: seen, muted: muted, account: fresh.account)
         UserDefaults.standard.set(found.remember.sorted(), forKey: "seen")
         for breakage in found.new where !muted.contains(breakage.repo) {
             Notifier.shared.post(breakage)

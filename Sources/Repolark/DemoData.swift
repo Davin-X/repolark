@@ -82,6 +82,16 @@ extension Snapshot {
             Repo(id: "octocat/infra", url: url("infra"), checks: .passing, alerts: .zero,
                  checkRuns: [Check(name: "validate", state: .passing)]),
         ], inbox: Inbox(reviewRequests: [PullRequest(repo: "octocat/docs", number: 7, url: url("docs/pull/7"),
-                                                      title: "Rewrite the install guide", author: "hubot")]))
+                                                      title: "Rewrite the install guide", author: "hubot")],
+                        unansweredIssues: [
+                            Issue(repo: "octocat/cli", number: 14,
+                                  title: "Crash when --json is passed without a token",
+                                  url: url("cli/issues/14"), author: "hubot",
+                                  created: Date().addingTimeInterval(-2 * 86400)),
+                            Issue(repo: "octocat/web", number: 3,
+                                  title: "Broken link in footer on mobile",
+                                  url: url("web/issues/3"), author: "monalisa",
+                                  created: Date().addingTimeInterval(-5 * 3600)),
+                        ]))
     }
 }

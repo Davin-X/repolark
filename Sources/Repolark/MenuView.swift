@@ -137,6 +137,8 @@ struct MenuView: View {
             if !menu.running.isEmpty { Text("Checks running: \(menu.running.joined(separator: ", "))") }
             if menu.incomplete > 0 { Text("Could not read everything in ^[\(menu.incomplete) repo](inflect: true).") }
             if snapshot.inbox == nil { Text("Could not check review requests.") }
+            if menu.issuesUnavailable { Text("Issues are unavailable.") }
+            if menu.unlistedIssues > 0 { Text("^[\(menu.unlistedIssues) more unanswered issue](inflect: true) on GitHub.") }
             if menu.unknownAlerts > 0 { Text("Alerts unavailable in ^[\(menu.unknownAlerts) repo](inflect: true).") }
         }
         .font(.caption).foregroundStyle(.secondary)
@@ -228,6 +230,7 @@ extension Row.Kind {
         case .warning: ("exclamationmark.triangle.fill", .rlWarning, "Warning")
         case .review: ("arrow.up.right.circle.fill", .secondary, "Review")
         case .pullRequest: ("arrow.triangle.pull", .secondary, "Pull request")
+        case .issue: ("exclamationmark.bubble.fill", .secondary, "Unanswered issue")
         }
     }
 }

@@ -147,6 +147,15 @@ public enum GitHub {
     }
     """
 
+    private static let issuesQuery = """
+    query {
+      unanswered: search(type: ISSUE, first: 100, query: "is:issue is:open archived:false user:@me -author:@me comments:0") {
+        issueCount
+        nodes { ... on Issue { number title url createdAt author { login } repository { nameWithOwner } } }
+      }
+    }
+    """
+
     private static let prFields = """
     number title url mergeable reviewDecision isDraft updatedAt headRefName baseRefName author { login } repository { nameWithOwner } \
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -176,6 +185,19 @@ public enum GitHub {
             throw SignedOut()
         } catch {
             // The repositories are still worth showing; the menu says reviews were not checked.
+        }
+        var issues: (issues: [Issue], count: Int)?
+        do {
+            issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
+        } catch is SignedOut {
+            throw SignedOut()
+        } catch {
+            // The GitHub App may not have Issues permission yet; the menu says issues are unavailable.
+        }
+        if var found = inbox {
+            found.unansweredIssues = issues?.issues
+            found.unansweredIssueCount = issues?.count ?? 0
+            inbox = found
         }
         return Snapshot(account: account, repos: repos, inbox: inbox, avatar: avatar)
     }
@@ -415,6 +437,13 @@ public enum GitHub {
         return Inbox(reviewRequests: found.reviews.nodes.compactMap { $0?.pullRequest(account: account) },
                      reviewRequestCount: found.reviews.issueCount,
                      mineElsewhere: found.elsewhere.nodes.compactMap { $0?.pullRequest(account: account) })
+    }
+
+    /// nil when missing or refused: unavailable issues must not read as zero.
+    static func parseIssues(_ data: Data) -> (issues: [Issue], count: Int)? {
+        guard let reply = try? JSONDecoder().decode(Reply<IssuesData>.self, from: data),
+              reply.errors?.isEmpty ?? true, let found = reply.data?.unanswered else { return nil }
+        return (found.nodes.compactMap { $0?.issue }, found.issueCount)
     }
 
     static func checks(_ state: String?) -> CheckState {
@@ -673,4 +702,29 @@ private struct InboxData: Decodable {
     }
     var reviews: Search
     var elsewhere: Search
+}
+
+private struct IssueNode: Decodable {
+    struct Author: Decodable { var login: String }
+    struct Repository: Decodable { var nameWithOwner: String }
+
+    var number: Int
+    var title: String?
+    var url: URL
+    var createdAt: String?
+    var author: Author?
+    var repository: Repository
+
+    var issue: Issue {
+        Issue(repo: repository.nameWithOwner, number: number, title: title ?? "", url: url,
+              author: author?.login ?? "", created: createdAt.flatMap { ISO8601DateFormatter().date(from: $0) })
+    }
+}
+
+private struct IssuesData: Decodable {
+    struct Search: Decodable {
+        var issueCount: Int
+        var nodes: [IssueNode?]
+    }
+    var unanswered: Search?
 }

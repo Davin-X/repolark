@@ -34,7 +34,7 @@ public struct Snooze: Codable, Sendable, Equatable {
 }
 
 public struct Row: Sendable, Identifiable {
-    public enum Kind: Sendable { case broken, warning, review, pullRequest }
+    public enum Kind: Sendable { case broken, warning, review, pullRequest, issue }
 
     public let kind: Kind
     public let title: String
@@ -72,6 +72,8 @@ public struct Menu: Sendable {
     public private(set) var running: [String] = []
     public private(set) var unknownAlerts = 0
     public private(set) var incomplete = 0
+    public private(set) var issuesUnavailable = false
+    public private(set) var unlistedIssues = 0
     public private(set) var badge = 0
     public private(set) var snoozedCount = 0
     /// The snoozes still worth keeping. One that woke or whose item went away must not hide it again later.
@@ -86,6 +88,9 @@ public struct Menu: Sendable {
     public init(_ snapshot: Snapshot, now: Date = Date()) {
         let reviews = snapshot.inbox?.reviewRequests ?? []
         let reviewURLs = Set(reviews.map(\.url))
+        let issues = snapshot.inbox?.unansweredIssues ?? []
+        issuesUnavailable = snapshot.inbox?.unansweredIssues == nil
+        unlistedIssues = max(0, (snapshot.inbox?.unansweredIssueCount ?? 0) - issues.count)
         var red: [Row] = []
         var pulls: [Row] = []
         for (owner, repos) in Dictionary(grouping: snapshot.repos.filter(\.isBillingBlocked), by: \.owner).sorted(by: { $0.key < $1.key }) {
@@ -152,13 +157,19 @@ public struct Menu: Sendable {
             }
         }
         let asked = reviews.map { Row(kind: .review, title: $0.label, note: "review requested", url: $0.url, repo: $0.repo) }
+        let unanswered = issues.map { issue in
+            let when = age(since: issue.created, now: now).map { "\($0) ago" } ?? (issue.created == nil ? nil : "just now")
+            let note = [issue.label, issue.author.isEmpty ? nil : "by \(issue.author)", when].compactMap { $0 }.joined(separator: " · ")
+            return Row(kind: .issue, title: issue.title.isEmpty ? issue.label : issue.title, note: note,
+                       url: issue.url, repo: issue.repo, state: "issue \(issue.number)")
+        }
         func isAwake(_ row: Row) -> Bool {
             guard let snooze = snapshot.snoozed[row.key] else { return true }
             let current = row.snoozed(until: snooze.until)
             let isWorse = snooze.severity.map { accepted in row.severity.map { $0 > accepted } ?? false } ?? false
             return snooze.until <= now || snooze.state != current.state || isWorse
         }
-        let everything = red + asked + pulls + stuckUpdates + worthALook
+        let everything = red + asked + pulls + unanswered + stuckUpdates + worthALook
         let asleep = everything.filter { !isAwake($0) }
         let severities = Dictionary(asleep.map { ($0.key, $0.severity) }) { $1 }
         snoozedCount = asleep.count
@@ -168,13 +179,13 @@ public struct Menu: Sendable {
         heldSnoozes = snapshot.snoozed.filter { held.contains($0.key) && $0.value.until > now }
         // A snooze from before severity was kept takes today's, so a later rise still wakes it.
         for (key, snooze) in heldSnoozes where snooze.severity == nil { heldSnoozes[key]?.severity = severities[key] ?? nil }
-        needsYou = (red + asked + pulls).filter(isAwake)
+        needsYou = (red + asked + pulls + unanswered).filter(isAwake)
         stuckUpdates = stuckUpdates.filter(isAwake)
         worthALook = worthALook.filter(isAwake)
-        // GitHub may count more review requests than it sent.
-        badge = needsYou.count + max(0, (snapshot.inbox?.reviewRequestCount ?? 0) - reviews.count)
+        // GitHub may count more review requests or issues than it sent.
+        badge = needsYou.count + max(0, (snapshot.inbox?.reviewRequestCount ?? 0) - reviews.count) + unlistedIssues
         isAllClear = badge == 0 && stuckUpdates.isEmpty && worthALook.isEmpty
-            && snapshot.inbox != nil && unknownAlerts == 0 && incomplete == 0
+            && snapshot.inbox != nil && !issuesUnavailable && unknownAlerts == 0 && incomplete == 0
         let repos = "\(snapshot.repos.count) repo\(snapshot.repos.count == 1 ? "" : "s")"
         summary = badge > 0 ? "\(badge) need\(badge == 1 ? "s" : "") you · \(repos)" : repos
     }
@@ -186,6 +197,10 @@ extension Snapshot {
     public func pullRequest(at url: URL) -> PullRequest? {
         (repos.flatMap(\.pullRequests) + (inbox?.reviewRequests ?? []) + (inbox?.mineElsewhere ?? []))
             .first { $0.url == url }
+    }
+
+    public func issue(at url: URL) -> Issue? {
+        inbox?.unansweredIssues?.first { $0.url == url }
     }
 }
 
@@ -266,6 +281,12 @@ extension Snapshot {
             inbox.reviewRequests.removeAll { muted.contains($0.repo) }
             inbox.reviewRequestCount -= before - inbox.reviewRequests.count
             inbox.mineElsewhere.removeAll { muted.contains($0.repo) }
+            if var issues = inbox.unansweredIssues {
+                let issuesBefore = issues.count
+                issues.removeAll { muted.contains($0.repo) }
+                inbox.unansweredIssueCount -= issuesBefore - issues.count
+                inbox.unansweredIssues = issues
+            }
             kept.inbox = inbox
         }
         return kept
@@ -350,8 +371,8 @@ public struct Breakage: Sendable, Equatable {
 }
 
 /// What broke since `seen`, and what to remember. The first run (`seen` is nil) only remembers.
-/// `reviews` is nil when review requests could not be fetched.
-public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Set<String>?, muted: Set<String> = [], account: String? = nil)
+/// `reviews` and `issues` are nil when they could not be fetched.
+public func news(in repos: [Repo], reviews: [PullRequest]? = nil, issues: [Issue]? = nil, since seen: Set<String>?, muted: Set<String> = [], account: String? = nil)
     -> (new: [Breakage], remember: Set<String>) {
     var new: [Breakage] = []
     var remember: Set<String> = []
@@ -408,6 +429,21 @@ public func news(in repos: [Repo], reviews: [PullRequest]? = nil, since seen: Se
         }
     } else {
         remember.formUnion(seen?.filter { $0 == "reviews" || $0.hasPrefix("review ") } ?? [])
+    }
+    // "issues" marks that unanswered issues were looked at before, so ones already open are not announced.
+    let watchedIssues = seen?.contains("issues") == true
+    if let issues {
+        remember.insert("issues")
+        for issue in issues {
+            let key = "issue \(issue.url.absoluteString)"
+            remember.insert(key)
+            if watchedIssues, seen?.contains(key) == false {
+                let title = issue.title.isEmpty ? "#\(issue.number)" : "#\(issue.number) \(issue.title)"
+                new.append(Breakage(repo: issue.repo, message: "unanswered issue: \(title)", url: issue.url))
+            }
+        }
+    } else {
+        remember.formUnion(seen?.filter { $0 == "issues" || $0.hasPrefix("issue ") } ?? [])
     }
     return (new, remember)
 }
