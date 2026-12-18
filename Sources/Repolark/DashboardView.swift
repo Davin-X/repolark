@@ -395,6 +395,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 14) {
                 header(entry, title: repo?.name ?? entry.title,
                        subtitle: repo.map(subtitle) ?? "\(entry.repo) · \(entry.note)",
+                       stars: repo?.stars, forks: repo?.forks,
                        action: repo.flatMap(mainAction))
                 if let repo {
                     // What is wrong comes first; what is fine stays small.
@@ -409,18 +410,10 @@ struct DashboardView: View {
                         if repo.alerts == .zero { LabeledContent("Security alerts", value: "None") }
                         if repo.pullRequests.isEmpty { LabeledContent("Open pull requests", value: "None") }
                         if repo.latestRelease == nil { LabeledContent("Releases", value: "None") }
-                        if repo.checkRuns.isEmpty { LabeledContent("Checks on \(repo.defaultBranch)", value: "None reported") }
+                        if repo.checkRuns.isEmpty && repo.checks == .none { LabeledContent("Checks on \(repo.defaultBranch)", value: "None reported") }
                         if let commit = repo.lastCommit {
                             let date = repo.lastCommitDate.map { " · \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
                             LabeledContent("Last commit", value: "\(commit)\(date)")
-                        }
-                        if let stars = repo.stars {
-                            LabeledContent("Stars") { Text(stars.formatted()).monospacedDigit() }
-                                .accessibilityLabel("\(stars.formatted()) \(stars == 1 ? "star" : "stars")")
-                        }
-                        if let forks = repo.forks {
-                            LabeledContent("Forks") { Text(forks.formatted()).monospacedDigit() }
-                                .accessibilityLabel("\(forks.formatted()) \(forks == 1 ? "fork" : "forks")")
                         }
                     }
                 }
@@ -501,12 +494,14 @@ struct DashboardView: View {
         }
     }
 
-    private func header(_ entry: Entry, title: String, subtitle: String, action: (title: String, url: URL)? = nil) -> some View {
+    private func header(_ entry: Entry, title: String, subtitle: String,
+                        stars: Int? = nil, forks: Int? = nil,
+                        action: (title: String, url: URL)? = nil) -> some View {
         let name = HStack(alignment: .top, spacing: 12) {
             IconTile(symbol: entry.symbol, color: entry.color, size: 44).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.bold()).textSelection(.enabled)
-                Text(subtitle).foregroundStyle(.secondary)
+                subtitleLine(subtitle, stars: stars, forks: forks)
             }
         }
         let primary = Button(action.map { "\($0.title) ↗" } ?? "Open on GitHub") { openURL(action?.url ?? entry.url) }
@@ -554,6 +549,46 @@ struct DashboardView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    @ViewBuilder private func subtitleLine(_ subtitle: String, stars: Int?, forks: Int?) -> some View {
+        if stars == nil && forks == nil {
+            Text(subtitle).foregroundStyle(.secondary)
+        } else {
+            // Keep counts beside the status when one line fits; drop them onto their own line before wrapping awkwardly.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Text(subtitle)
+                    repoCounts(stars: stars, forks: forks, leadingDot: true)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(subtitle)
+                    repoCounts(stars: stars, forks: forks, leadingDot: false)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func repoCounts(stars: Int?, forks: Int?, leadingDot: Bool) -> some View {
+        HStack(spacing: 5) {
+            if let stars {
+                if leadingDot { Text("·").accessibilityHidden(true) }
+                repoCount(stars, symbol: "star", singular: "star", plural: "stars")
+            }
+            if let forks {
+                if leadingDot || stars != nil { Text("·").accessibilityHidden(true) }
+                repoCount(forks, symbol: "arrow.triangle.branch", singular: "fork", plural: "forks")
+            }
+        }
+    }
+
+    private func repoCount(_ count: Int, symbol: String, singular: String, plural: String) -> some View {
+        Label(count.formatted(), systemImage: symbol)
+            .monospacedDigit()
+            .accessibilityLabel("\(count.formatted()) \(count == 1 ? singular : plural)")
     }
 
     @ViewBuilder private func pullRequests(_ repo: Repo) -> some View {
