@@ -125,7 +125,7 @@ public enum GitHub {
     query($cursor: String) { viewer { login avatarUrl(size: 96)
       repositories(first: 50, after: $cursor, affiliations: [OWNER, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, ORGANIZATION_MEMBER], isArchived: false, orderBy: {field: PUSHED_AT, direction: DESC}) {
         pageInfo { hasNextPage endCursor }
-        nodes { nameWithOwner url hasVulnerabilityAlertsEnabled
+        nodes { nameWithOwner url hasVulnerabilityAlertsEnabled stargazerCount forkCount
           latestRelease { tagName url publishedAt }
           newest: releases(first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { tagName url publishedAt isDraft isPrerelease } }
           vulnerabilityAlerts(states: OPEN, first: 100) { \(alertFields) }
@@ -327,8 +327,10 @@ public enum GitHub {
         if let other = errors.first(where: { $0.repoIndex == nil }) { throw Failure(other.message) }
         guard let viewer = reply.data?.viewer else { throw Failure("GitHub sent no data.") }
         let refused = Set(errors.filter(\.isAboutAlerts).compactMap(\.repoIndex))
-        // Missing check names lose detail, not the answer.
-        let incomplete = Set(errors.filter { !$0.isAboutAlerts && !$0.isAboutOneCheck }.compactMap(\.repoIndex))
+        let refusedStars = Set(errors.filter { $0.isAbout("stargazerCount") }.compactMap(\.repoIndex))
+        let refusedForks = Set(errors.filter { $0.isAbout("forkCount") }.compactMap(\.repoIndex))
+        // Missing check names or counts lose detail, not the answer.
+        let incomplete = Set(errors.filter { !$0.isAboutAlerts && !$0.isAboutOneCheck && !$0.isAboutCounts }.compactMap(\.repoIndex))
         let repos = try viewer.repositories.nodes.enumerated().map { index, node in
             guard let node else { throw Failure("GitHub left out a repository.") }
             var alerts = Alerts.unavailable
@@ -357,7 +359,9 @@ public enum GitHub {
                         advisories: advisories,
                         // GitHub's "latest" leaves out pre-releases, which may be all there is.
                         latestRelease: (node.latestRelease ?? node.newest?.nodes.compactMap { $0 }.first { $0.isDraft != true })?.release,
-                        unlistedPullRequests: max(0, (node.pullRequests.totalCount ?? 0) - node.pullRequests.nodes.count))
+                        unlistedPullRequests: max(0, (node.pullRequests.totalCount ?? 0) - node.pullRequests.nodes.count),
+                        stars: refusedStars.contains(index) ? nil : node.stargazerCount,
+                        forks: refusedForks.contains(index) ? nil : node.forkCount)
         }
         let page = viewer.repositories.pageInfo
         return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
@@ -445,6 +449,7 @@ private struct GraphQLError: Decodable {
     var path: [PathPart]?
 
     var isAboutAlerts: Bool { isAbout("vulnerabilityAlerts") || isAbout("hasVulnerabilityAlertsEnabled") }
+    var isAboutCounts: Bool { isAbout("stargazerCount") || isAbout("forkCount") }
     func isAbout(_ field: String) -> Bool { path?.contains { $0.text == field } ?? false }
     /// Inside one item of the check list. A refusal of the whole list also takes the check state with it.
     var isAboutOneCheck: Bool {
@@ -557,6 +562,8 @@ private struct ReposData: Decodable {
         var nameWithOwner: String
         var url: URL
         var hasVulnerabilityAlertsEnabled: Bool?
+        var stargazerCount: Int?
+        var forkCount: Int?
         var vulnerabilityAlerts: AlertList?
         var defaultBranchRef: Branch?
         var latestRelease: ReleaseNode?

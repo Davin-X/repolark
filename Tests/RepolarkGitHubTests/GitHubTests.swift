@@ -5,8 +5,12 @@ import XCTest
 
 final class GitHubTests: XCTestCase {
     private func repo(alertsOn: Bool = true, alerts: String = #"{"totalCount":0,"nodes":[]}"#,
-                      state: String = "SUCCESS", pullRequests: String = "") -> String {
-        #"{"nameWithOwner":"me/a","url":"https://github.com/me/a","hasVulnerabilityAlertsEnabled":\#(alertsOn),"#
+                      state: String = "SUCCESS", pullRequests: String = "",
+                      stars: Int? = nil, forks: Int? = nil) -> String {
+        let starField = stars.map { #""stargazerCount":\#($0),"# } ?? ""
+        let forkField = forks.map { #""forkCount":\#($0),"# } ?? ""
+        return #"{"nameWithOwner":"me/a","url":"https://github.com/me/a","hasVulnerabilityAlertsEnabled":\#(alertsOn),"#
+            + starField + forkField
             + #""vulnerabilityAlerts":\#(alerts),"defaultBranchRef":{"name":"main","target":{"statusCheckRollup":{"state":"\#(state)"}}},"#
             + #""pullRequests":{"nodes":[\#(pullRequests)]}}"#
     }
@@ -59,6 +63,28 @@ final class GitHubTests: XCTestCase {
         XCTAssertTrue(try incomplete(#""defaultBranchRef""#))
         XCTAssertTrue(try incomplete(#""defaultBranchRef","target","statusCheckRollup","contexts""#))
         XCTAssertFalse(try incomplete(#""defaultBranchRef","target","statusCheckRollup","contexts","nodes",0,"name""#))
+    }
+
+    func testStarsAndForks() throws {
+        let present = try GitHub.parseRepos(page(repo(stars: 42, forks: 7))).repos[0]
+        XCTAssertEqual(present.stars, 42)
+        XCTAssertEqual(present.forks, 7)
+        XCTAssertFalse(present.isIncomplete)
+
+        let zero = try GitHub.parseRepos(page(repo(stars: 0, forks: 0))).repos[0]
+        XCTAssertEqual(zero.stars, 0)
+        XCTAssertEqual(zero.forks, 0)
+
+        let missing = try GitHub.parseRepos(page(repo())).repos[0]
+        XCTAssertNil(missing.stars)
+        XCTAssertNil(missing.forks)
+        XCTAssertFalse(missing.isIncomplete)
+
+        let refusedErrors = #"[{"message":"no","path":["viewer","repositories","nodes",0,"stargazerCount"]},{"message":"no","path":["viewer","repositories","nodes",0,"forkCount"]}]"#
+        let refused = try GitHub.parseRepos(page(repo(stars: 0, forks: 0), errors: refusedErrors)).repos[0]
+        XCTAssertNil(refused.stars)
+        XCTAssertNil(refused.forks)
+        XCTAssertFalse(refused.isIncomplete)
     }
 
     func testFailedChecks() throws {

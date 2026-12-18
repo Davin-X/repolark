@@ -256,11 +256,15 @@ public struct Repo: Sendable {
     public var failingSince: Date?
     /// The service refused part of the answer, so this repository must not be called healthy.
     public var isIncomplete: Bool
+    public var stars: Int?
+    public var forks: Int?
 
     public init(id: String, url: URL, defaultBranch: String = "main", checks: CheckState = .none,
                 alerts: Alerts = .unavailable, pullRequests: [PullRequest] = [], checkRuns: [Check] = [],
                 hasAllChecks: Bool = true, lastCommit: String? = nil, lastCommitDate: Date? = nil,
-                failingSince: Date? = nil, isIncomplete: Bool = false, advisories: [Advisory] = [], latestRelease: Release? = nil, unlistedPullRequests: Int = 0) {
+                failingSince: Date? = nil, isIncomplete: Bool = false, advisories: [Advisory] = [], latestRelease: Release? = nil, unlistedPullRequests: Int = 0, stars: Int? = nil, forks: Int? = nil) {
+        self.stars = stars
+        self.forks = forks
         self.unlistedPullRequests = unlistedPullRequests
         self.latestRelease = latestRelease
         self.advisories = advisories

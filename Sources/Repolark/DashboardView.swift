@@ -414,6 +414,14 @@ struct DashboardView: View {
                             let date = repo.lastCommitDate.map { " · \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
                             LabeledContent("Last commit", value: "\(commit)\(date)")
                         }
+                        if let stars = repo.stars {
+                            LabeledContent("Stars") { Text(stars.formatted()).monospacedDigit() }
+                                .accessibilityLabel("\(stars.formatted()) \(stars == 1 ? "star" : "stars")")
+                        }
+                        if let forks = repo.forks {
+                            LabeledContent("Forks") { Text(forks.formatted()).monospacedDigit() }
+                                .accessibilityLabel("\(forks.formatted()) \(forks == 1 ? "fork" : "forks")")
+                        }
                     }
                 }
             }
