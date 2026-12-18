@@ -149,7 +149,7 @@ public enum GitHub {
 
     private static let issuesQuery = """
     query {
-      unanswered: search(type: ISSUE, first: 100, query: "is:issue is:open archived:false user:@me -author:@me comments:0") {
+      unanswered: search(type: ISSUE, first: 100, query: "is:issue is:open archived:false user:@me -author:@me comments:0 sort:created-desc") {
         issueCount
         nodes { ... on Issue { number title url createdAt author { login } repository { nameWithOwner } } }
       }
@@ -188,11 +188,13 @@ public enum GitHub {
         }
         var issues: (issues: [Issue], count: Int)?
         do {
-            issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
+            if try await canReadIssues(account: account, repos: repos, token: token) {
+                issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
+            }
         } catch is SignedOut {
             throw SignedOut()
         } catch {
-            // The GitHub App may not have Issues permission yet; the menu says issues are unavailable.
+            // The GitHub App may not have Issues permission yet, or the lookup failed; the menu says issues are unavailable.
         }
         if var found = inbox {
             found.unansweredIssues = issues?.issues
@@ -444,6 +446,61 @@ public enum GitHub {
         guard let reply = try? JSONDecoder().decode(Reply<IssuesData>.self, from: data),
               reply.errors?.isEmpty ?? true, let found = reply.data?.unanswered else { return nil }
         return (found.nodes.compactMap { $0?.issue }, found.issueCount)
+    }
+
+    struct Installation: Decodable {
+        struct Account: Decodable { var login: String }
+        var account: Account?
+        var permissions: [String: String]?
+
+        var canReadIssues: Bool {
+            permissions?["issues"] == "read" || permissions?["issues"] == "write"
+        }
+    }
+
+    private struct InstallationsPage: Decodable {
+        var totalCount: Int
+        var installations: [Installation]
+    }
+
+    static func parseInstallations(_ data: Data) throws -> (installations: [Installation], totalCount: Int) {
+        let page = try decoder.decode(InstallationsPage.self, from: data)
+        return (page.installations, page.totalCount)
+    }
+
+    /// True only when the user's own installations all grant "issues" (or the user has no own repos).
+    static func canReadIssues(in pages: [Data], account: String, repos: [Repo]) -> Bool {
+        var all: [Installation] = []
+        var totalCount = 0
+        for data in pages {
+            guard let page = try? parseInstallations(data) else { return false }
+            totalCount = page.totalCount
+            all += page.installations
+        }
+        guard !pages.isEmpty, all.count >= totalCount else { return false }
+        let matching = all.filter { $0.account?.login.caseInsensitiveCompare(account) == .orderedSame }
+        if !matching.isEmpty { return matching.allSatisfy(\.canReadIssues) }
+        return !repos.contains { $0.owner.caseInsensitiveCompare(account) == .orderedSame }
+    }
+
+    private static func canReadIssues(account: String, repos: [Repo], token: Token) async throws -> Bool {
+        var pages: [Data] = []
+        var fetched = 0
+        var totalCount = 0
+        var page = 1
+        repeat {
+            var request = URLRequest(url: URL(string: "https://api.github.com/user/installations?per_page=100&page=\(page)")!)
+            request.setValue("Bearer \(token.access)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let data = try await send(request)
+            let parsed = try parseInstallations(data)
+            pages.append(data)
+            fetched += parsed.installations.count
+            totalCount = parsed.totalCount
+            page += 1
+            if parsed.installations.isEmpty { break }
+        } while fetched < totalCount
+        return canReadIssues(in: pages, account: account, repos: repos)
     }
 
     static func checks(_ state: String?) -> CheckState {

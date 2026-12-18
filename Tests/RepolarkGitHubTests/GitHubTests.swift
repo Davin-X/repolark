@@ -171,6 +171,31 @@ final class GitHubTests: XCTestCase {
         XCTAssertNil(GitHub.parseIssues(Data("{}".utf8)))
     }
 
+    func testIssuesPermissionFromInstallations() {
+        let ownRepo = [Repo(id: "me/a", url: URL(string: "https://github.com/me/a")!)]
+        func page(_ installations: String, total: Int? = nil) -> Data {
+            let count = total ?? installations.components(separatedBy: #""account""#).count - 1
+            return Data(#"{"total_count":\#(count),"installations":[\#(installations)]}"#.utf8)
+        }
+        let granted = #"{"account":{"login":"me"},"permissions":{"contents":"read","issues":"read"}}"#
+        let write = #"{"account":{"login":"me"},"permissions":{"issues":"write"}}"#
+        let missing = #"{"account":{"login":"me"},"permissions":{"contents":"read"}}"#
+        let orgMissing = #"{"account":{"login":"other-org"},"permissions":{"contents":"read"}}"#
+
+        // Granted (read or write), even if an unrelated org installation lacks issues.
+        XCTAssertTrue(GitHub.canReadIssues(in: [page("\(granted),\(orgMissing)")], account: "me", repos: ownRepo))
+        XCTAssertTrue(GitHub.canReadIssues(in: [page(write)], account: "me", repos: ownRepo))
+
+        // Missing: user's installation lacks "issues", or user's repo has no matching installation.
+        XCTAssertFalse(GitHub.canReadIssues(in: [page(missing)], account: "me", repos: ownRepo))
+        XCTAssertFalse(GitHub.canReadIssues(in: [page(orgMissing)], account: "me", repos: ownRepo))
+
+        // Failed lookup: empty response list, malformed JSON, or truncated page.
+        XCTAssertFalse(GitHub.canReadIssues(in: [], account: "me", repos: ownRepo))
+        XCTAssertFalse(GitHub.canReadIssues(in: [Data("not-json".utf8)], account: "me", repos: ownRepo))
+        XCTAssertFalse(GitHub.canReadIssues(in: [page(granted, total: 2)], account: "me", repos: ownRepo))
+    }
+
     func testToken() throws {
         let now = Date(timeIntervalSince1970: 0)
         func parse(_ json: String) throws -> GitHub.Poll { try GitHub.parseToken(Data(json.utf8), now: now) }

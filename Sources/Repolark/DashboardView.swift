@@ -261,7 +261,7 @@ struct DashboardView: View {
             let unlistedIssues = menu?.unlistedIssues ?? 0
             if filter == .inbox && unlistedIssues > 0 {
                 Link("\(unlistedIssues) more unanswered \(unlistedIssues == 1 ? "issue" : "issues") on GitHub ↗",
-                     destination: URL(string: "https://github.com/issues?q=is%3Aissue+is%3Aopen+archived%3Afalse+user%3A%40me+-author%3A%40me+comments%3A0")!)
+                     destination: URL(string: "https://github.com/issues?q=is%3Aissue+is%3Aopen+archived%3Afalse+user%3A%40me+-author%3A%40me+comments%3A0+sort%3Acreated-desc")!)
                     .font(.callout).padding(8)
             }
             let snoozed = menu?.snoozedCount ?? 0
