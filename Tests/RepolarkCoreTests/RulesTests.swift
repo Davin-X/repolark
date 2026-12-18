@@ -343,13 +343,19 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(refused.issuesUnavailable)
         XCTAssertFalse(refused.isAllClear)
 
-        // Snoozed: stays asleep even as the age ticks forward, until its time expires.
-        var snoozedSnapshot = Snapshot(account: "me", repos: [repo()], inbox: Inbox(unansweredIssues: [first]))
-        let row = Menu(snoozedSnapshot, now: now).inbox[0]
-        snoozedSnapshot.snoozed = [row.key: row.snoozed(until: now.addingTimeInterval(7200))]
+        // Snoozed: stays asleep even as the age ticks forward, until its time expires; same-title issues stay separate.
+        let sameTitle = Issue(repo: "me/a", number: 15, title: "Bug",
+                              url: URL(string: "https://example.com/me/a/issues/15")!,
+                              author: "sam", created: now.addingTimeInterval(-3600))
+        var snoozedSnapshot = Snapshot(account: "me", repos: [repo()], inbox: Inbox(unansweredIssues: [first, sameTitle]))
+        let rows = Menu(snoozedSnapshot, now: now).inbox
+        snoozedSnapshot.snoozed = [
+            rows[0].key: rows[0].snoozed(until: now.addingTimeInterval(7200)),
+            rows[1].key: rows[1].snoozed(until: now.addingTimeInterval(7200)),
+        ]
         XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(3600)).badge, 0)
-        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(3600)).snoozedCount, 1)
-        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(7201)).badge, 1)
+        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(3600)).snoozedCount, 2)
+        XCTAssertEqual(Menu(snoozedSnapshot, now: now.addingTimeInterval(7201)).badge, 2)
 
         // Muted: drops matching repository's issues and lowers the total.
         let withMuted = Snapshot(account: "me", repos: [repo()],

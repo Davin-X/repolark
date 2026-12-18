@@ -52,12 +52,13 @@ struct DashboardView: View {
     var body: some View {
         @Bindable var dashboard = dashboard
         let filter = dashboard.filter ?? .inbox
-        let entries = entries(filter)
+        let menu = account.visible.map { RepolarkCore.Menu($0) }
+        let entries = entries(filter, menu: menu)
         // The first item is open until you pick one, so the details are never blank.
         let selected = entries.first { $0.id == dashboard.selection } ?? entries.first
         NavigationSplitView {
             List(RepoFilter.allCases, id: \.self, selection: $dashboard.filter) { filter in
-                let count = count(filter)
+                let count = count(filter, menu: menu)
                 Label {
                     Text(Self.title(filter))
                 } icon: {
@@ -89,7 +90,7 @@ struct DashboardView: View {
             // Room for the three profile stats side by side.
             .navigationSplitViewColumnWidth(220)
         } content: {
-            list(entries, filter, selected: selected?.id)
+            list(entries, filter, selected: selected?.id, menu: menu)
             // Same colour as the details, so only the sidebar stands apart.
             .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -147,19 +148,16 @@ struct DashboardView: View {
         .frame(minWidth: 800, minHeight: 560)
     }
 
-    private var isAllClear: Bool { account.visible.map { RepolarkCore.Menu($0).isAllClear } ?? false }
-
     private var sinceCard: some View {
         SinceCard(changes: account.changes, markSeen: account.markSeen) { dashboard.show($0, in: account.visible) }
     }
 
     // MARK: Middle column
 
-    private func entries(_ filter: RepoFilter) -> [Entry] {
+    private func entries(_ filter: RepoFilter, menu: RepolarkCore.Menu?) -> [Entry] {
         guard let snapshot = account.snapshot else { return [] }
         if filter == .inbox {
-            guard let visible = account.visible else { return [] }
-            return RepolarkCore.Menu(visible).inbox
+            return (menu?.inbox ?? [])
                 .filter { dashboard.search.isEmpty || $0.title.localizedCaseInsensitiveContains(dashboard.search) }
                 .map { row in
                     let look = row.look
@@ -201,22 +199,22 @@ struct DashboardView: View {
         account.snapshot?.pullRequestRepos(filter, muted: account.muted, matching: dashboard.search) ?? []
     }
 
-    private func count(_ filter: RepoFilter) -> Int {
+    private func count(_ filter: RepoFilter, menu: RepolarkCore.Menu?) -> Int {
         if filter == .withPullRequests || filter == .dependencyUpdates {
             // Like the other counts, whatever you search for.
             return (account.snapshot?.pullRequestRepos(filter, muted: account.muted) ?? []).reduce(0) { $0 + $1.pullRequests.count + $1.unlistedPullRequests }
         }
-        if filter == .inbox { return account.visible.map { let menu = RepolarkCore.Menu($0); return menu.inbox.count + menu.unlistedIssues } ?? 0 }
+        if filter == .inbox { return menu.map { $0.inbox.count + $0.unlistedIssues } ?? 0 }
         return account.snapshot?.repos(filter, muted: account.muted).count ?? 0
     }
 
-    @ViewBuilder private func list(_ entries: [Entry], _ filter: RepoFilter, selected: String?) -> some View {
+    @ViewBuilder private func list(_ entries: [Entry], _ filter: RepoFilter, selected: String?, menu: RepolarkCore.Menu?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let problem = account.problem {
                 let age = account.updated.map { " · data from \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
                 Label(problem + age, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
-            if filter == .inbox, account.visible.map({ RepolarkCore.Menu($0).issuesUnavailable }) == true {
+            if filter == .inbox, menu?.issuesUnavailable == true {
                 Label("Issues are unavailable.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
             if filter == .releases, let week = weekOfDownloads {
@@ -228,7 +226,7 @@ struct DashboardView: View {
             } else if entries.isEmpty {
                 if filter == .inbox && !account.changes.isEmpty { sinceCard.padding(12) }
                 if !shared.isEmpty { ScrollView { sharedCard(shared).padding(12) } }
-                ContentUnavailableView(emptyMessage(filter), systemImage: symbol(filter))
+                ContentUnavailableView(emptyMessage(filter, isAllClear: menu?.isAllClear ?? false), systemImage: symbol(filter))
             } else {
                 List(selection: Binding(get: { selected }, set: { dashboard.selection = $0 })) {
                     if filter == .inbox && !account.changes.isEmpty {
@@ -257,7 +255,6 @@ struct DashboardView: View {
                     if let entry = entries.first(where: { ids.contains($0.id) }) { openURL(entry.url) }
                 }
             }
-            let menu = account.visible.map { RepolarkCore.Menu($0) }
             let unlistedIssues = menu?.unlistedIssues ?? 0
             if filter == .inbox && unlistedIssues > 0 {
                 Link("\(unlistedIssues) more unanswered \(unlistedIssues == 1 ? "issue" : "issues") on GitHub ↗",
@@ -366,7 +363,7 @@ struct DashboardView: View {
         .font(.callout)
     }
 
-    private func emptyMessage(_ filter: RepoFilter) -> String {
+    private func emptyMessage(_ filter: RepoFilter, isAllClear: Bool) -> String {
         if !dashboard.search.isEmpty { return "No matches" }
         return switch filter {
         // Old or partial data must not claim all is well.

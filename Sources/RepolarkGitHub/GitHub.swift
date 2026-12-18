@@ -186,17 +186,17 @@ public enum GitHub {
         } catch {
             // The repositories are still worth showing; the menu says reviews were not checked.
         }
-        var issues: (issues: [Issue], count: Int)?
-        do {
-            if try await canReadIssues(account: account, repos: repos, token: token) {
-                issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
-            }
-        } catch is SignedOut {
-            throw SignedOut()
-        } catch {
-            // The GitHub App may not have Issues permission yet, or the lookup failed; the menu says issues are unavailable.
-        }
         if var found = inbox {
+            var issues: (issues: [Issue], count: Int)?
+            do {
+                if try await canReadIssues(account: account, repos: repos, token: token) {
+                    issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
+                }
+            } catch is SignedOut {
+                throw SignedOut()
+            } catch {
+                // The GitHub App may not have Issues permission yet, or the lookup failed; the menu says issues are unavailable.
+            }
             found.unansweredIssues = issues?.issues
             found.unansweredIssueCount = issues?.count ?? 0
             inbox = found
@@ -458,33 +458,27 @@ public enum GitHub {
         }
     }
 
-    private struct InstallationsPage: Decodable {
+    struct InstallationsPage: Decodable {
         var totalCount: Int
         var installations: [Installation]
     }
 
-    static func parseInstallations(_ data: Data) throws -> (installations: [Installation], totalCount: Int) {
-        let page = try decoder.decode(InstallationsPage.self, from: data)
-        return (page.installations, page.totalCount)
+    static func parseInstallations(_ data: Data) throws -> InstallationsPage {
+        try decoder.decode(InstallationsPage.self, from: data)
     }
 
     /// True only when the user's own installations all grant "issues" (or the user has no own repos).
-    static func canReadIssues(in pages: [Data], account: String, repos: [Repo]) -> Bool {
-        var all: [Installation] = []
-        var totalCount = 0
-        for data in pages {
-            guard let page = try? parseInstallations(data) else { return false }
-            totalCount = page.totalCount
-            all += page.installations
-        }
-        guard !pages.isEmpty, all.count >= totalCount else { return false }
+    static func canReadIssues(in pages: [InstallationsPage], account: String, repos: [Repo]) -> Bool {
+        guard let totalCount = pages.last?.totalCount else { return false }
+        let all = pages.flatMap(\.installations)
+        guard all.count >= totalCount else { return false }
         let matching = all.filter { $0.account?.login.caseInsensitiveCompare(account) == .orderedSame }
         if !matching.isEmpty { return matching.allSatisfy(\.canReadIssues) }
         return !repos.contains { $0.owner.caseInsensitiveCompare(account) == .orderedSame }
     }
 
     private static func canReadIssues(account: String, repos: [Repo], token: Token) async throws -> Bool {
-        var pages: [Data] = []
+        var pages: [InstallationsPage] = []
         var fetched = 0
         var totalCount = 0
         var page = 1
@@ -492,9 +486,8 @@ public enum GitHub {
             var request = URLRequest(url: URL(string: "https://api.github.com/user/installations?per_page=100&page=\(page)")!)
             request.setValue("Bearer \(token.access)", forHTTPHeaderField: "Authorization")
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let data = try await send(request)
-            let parsed = try parseInstallations(data)
-            pages.append(data)
+            let parsed = try parseInstallations(try await send(request))
+            pages.append(parsed)
             fetched += parsed.installations.count
             totalCount = parsed.totalCount
             page += 1

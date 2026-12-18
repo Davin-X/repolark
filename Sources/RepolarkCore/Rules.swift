@@ -52,7 +52,7 @@ public struct Row: Sendable, Identifiable {
     public var group: String?
 
     /// The same item after a new run or commit, unlike `id`.
-    public var key: String { group ?? "\(repo) \(title)" }
+    public var key: String { group ?? (kind == .issue ? url.absoluteString : "\(repo) \(title)") }
 
     public func snoozed(until: Date) -> Snooze { Snooze(until: until, state: state.isEmpty ? note : state, severity: severity) }
 
