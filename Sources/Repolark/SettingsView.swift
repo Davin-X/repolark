@@ -18,15 +18,15 @@ struct SettingsView: View {
                     ForEach(refreshChoices, id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
                 }
                 .onChange(of: refreshMinutes) { account.refreshIntervalChanged() }
-                Text("While a build is running, it checks every minute.").font(.caption).foregroundStyle(.secondary)
+                Text("While a build is running, it checks every minute.").font(.rlMeta).foregroundStyle(Color.rlMuted)
                 Toggle("Open at Login", isOn: Binding(get: { account.opensAtLogin }, set: { account.setOpensAtLogin($0) }))
                 if account.notificationsOff {
-                    Text("Notifications are off. Turn them on in System Settings.").foregroundStyle(.secondary)
+                    Text("Notifications are off. Turn them on in System Settings.").foregroundStyle(Color.rlMuted)
                 }
             }
             Section("Muted repositories") {
                 if account.muted.isEmpty {
-                    Text("None. Right-click a repository to mute it.").foregroundStyle(.secondary)
+                    Text("None. Right-click a repository to mute it.").foregroundStyle(Color.rlMuted)
                 }
                 ForEach(account.muted.sorted(), id: \.self) { repo in
                     LabeledContent(repo) {
@@ -36,7 +36,7 @@ struct SettingsView: View {
             }
             Section("Ignored checks") {
                 if account.ignored.isEmpty {
-                    Text("None. Choose Ignore next to a failing check in the dashboard.").foregroundStyle(.secondary)
+                    Text("None. Choose Ignore next to a failing check in the dashboard.").foregroundStyle(Color.rlMuted)
                 }
                 ForEach(account.ignored.keys.sorted(), id: \.self) { repo in
                     ForEach((account.ignored[repo] ?? []).sorted(), id: \.self) { check in

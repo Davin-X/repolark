@@ -10,6 +10,7 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             titleBar
+            if account.isDemo { Text("Demo data").bold() }
             if let problem = account.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning)
                     .fixedSize(horizontal: false, vertical: true)
@@ -63,7 +64,7 @@ struct MenuView: View {
                 AsyncImage(url: snapshot.avatar) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
-                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(Color.rlMuted)
                 }
                 .frame(width: 32, height: 32)
                 .clipShape(.circle)
@@ -71,7 +72,7 @@ struct MenuView: View {
                 VStack(alignment: .leading) {
                     Text("@\(snapshot.account)").font(.headline).lineLimit(1)
                     let updated = account.updated.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
-                    Text(RepolarkCore.Menu(snapshot).summary + updated).font(.caption).foregroundStyle(.secondary)
+                    Text(RepolarkCore.Menu(snapshot).summary + updated).font(.rlMeta).foregroundStyle(Color.rlMuted)
                 }
                 .accessibilityElement(children: .combine)
             } else {
@@ -97,7 +98,7 @@ struct MenuView: View {
         Button(action: action) { Image(systemName: symbol).frame(width: 22, height: 22).contentShape(.rect) }
             .buttonStyle(.borderless)
             .tint(.secondary)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.rlMuted)
             .keyboardShortcut(key)
             .help(label)
             .accessibilityLabel(label)
@@ -140,9 +141,9 @@ struct MenuView: View {
             if menu.unlistedIssues > 0 { Text("^[\(menu.unlistedIssues) more unanswered issue](inflect: true) on GitHub.") }
             if menu.unknownAlerts > 0 { Text("Alerts unavailable in ^[\(menu.unknownAlerts) repo](inflect: true).") }
         }
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.rlMeta).foregroundStyle(Color.rlMuted)
         if account.notificationsOff {
-            Text("Notifications are off. Turn them on in System Settings.").font(.caption).foregroundStyle(.secondary)
+            Text("Notifications are off. Turn them on in System Settings.").font(.rlMeta).foregroundStyle(Color.rlMuted)
         }
     }
 
@@ -156,7 +157,7 @@ struct MenuView: View {
     }
 
     private func header(_ title: String) -> some View {
-        Text(title).font(.caption.bold()).foregroundStyle(.secondary)
+        Text(title).font(.rlMeta.bold()).foregroundStyle(Color.rlMuted)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -181,11 +182,11 @@ struct MenuView: View {
                 .accessibilityLabel(look.label)
             VStack(alignment: .leading) {
                 title.fontWeight(.semibold)
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(note).font(.rlMeta).foregroundStyle(Color.rlMuted).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
+            Image(systemName: "chevron.right").font(.rlMeta).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
         .padding(8)
@@ -225,7 +226,7 @@ private struct FitWindow: NSViewRepresentable {
 extension Row.Kind {
     var look: (symbol: String, color: Color, label: String) {
         switch self {
-        case .broken: ("xmark.octagon.fill", .red, "Broken")
+        case .broken: ("xmark.octagon.fill", .rlDanger, "Broken")
         case .warning: ("exclamationmark.triangle.fill", .rlWarning, "Warning")
         case .review: ("arrow.up.right.circle.fill", .secondary, "Review")
         case .pullRequest: ("arrow.triangle.pull", .secondary, "Pull request")

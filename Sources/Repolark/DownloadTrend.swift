@@ -10,9 +10,9 @@ struct DownloadTrend: View {
             if let warning = samples.downloadAnomaly() {
                 Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning)
                 Text("Latest day vs. previous six-day average · at least 3× higher or down by two thirds.")
-                    .font(.caption)
+                    .font(.rlMeta)
             }
-            Text("Total downloads across tracked releases").font(.caption).foregroundStyle(.secondary)
+            Text("Total downloads across tracked releases").font(.rlMeta).foregroundStyle(Color.rlMuted)
             Chart(samples, id: \.date) { sample in
                 LineMark(x: .value("Date", sample.date), y: .value("Downloads", sample.total))
                     .interpolationMethod(.stepEnd)

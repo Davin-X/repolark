@@ -324,3 +324,19 @@ extension GitHubTests {
         XCTAssertTrue(excerpt.hasSuffix("exit 1"))
     }
 }
+
+extension GitHubTests {
+    func testSelectedPullRequestFailures() throws {
+        let json = """
+        {"data":{"repository":{"pullRequest":{"additions":4,"deletions":1,"changedFiles":2,
+          "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
+            {"name":"lint","conclusion":"FAILURE","detailsUrl":"https://github.com/me/a/actions/runs/1/job/2"},
+            {"context":"external","state":"ERROR","targetUrl":"file:///private"},
+            {"name":"tests","conclusion":"SUCCESS"}
+          ]}}}}]}}}}}
+        """
+        let result = try GitHub.parseChangeSize(Data(json.utf8))
+        XCTAssertEqual(result.failedChecks?.map(\.name), ["lint", "external"])
+        XCTAssertNil(result.failedChecks?.last?.url)
+    }
+}

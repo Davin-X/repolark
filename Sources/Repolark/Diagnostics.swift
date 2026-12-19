@@ -23,6 +23,9 @@ struct SourceStatus: View {
             if repo.alerts == .unavailable || repo.hasUnreadAlerts {
                 result["Alerts · " + repo.id] = repo.alertProblem ?? "Missing or incomplete data. Check that Dependabot alerts are enabled and Repolark has read access."
             }
+            if !repo.hasAllChecks && repo.checks != .none {
+                result["Checks · " + repo.id] = "Only some check names were returned. Open GitHub for the full list."
+            }
             if repo.isIncomplete {
                 result["Repository · " + repo.id] = "Partial GitHub response. Check repository access and Checks permissions."
             }
@@ -32,31 +35,59 @@ struct SourceStatus: View {
 
     var body: some View {
         let errors = failures
-        if !errors.isEmpty {
+        if let snapshot = account.snapshot {
             Button { state.showing.toggle() } label: {
-                Label("Unavailable sources (\(errors.count)) · Details", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color.rlWarning)
+                Label(errors.isEmpty ? "Source health · Details" : "Source health · \(errors.count) gaps",
+                      systemImage: errors.isEmpty ? "info.circle" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(errors.isEmpty ? Color.rlAccent : Color.rlWarning)
             }
-            .buttonStyle(.plain).padding(8)
+            .buttonStyle(.plain)
+            .font(.rlMeta.weight(.medium))
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.rlWarning.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 12).padding(.top, 8)
             .popover(isPresented: $state.showing) {
                 VStack(alignment: .leading) {
                     ScrollView {
                         LazyVStack(alignment: .leading) {
+                            Text("Coverage · All connected repositories").font(.rlHeading)
+                            Text(account.isDemo ? "Demo data" : "Snapshot · \(account.updated?.formatted() ?? "No sync recorded")")
+                            let repos = snapshot.repos
+                            let alerts = repos.filter { $0.alerts != .unavailable && !$0.hasUnreadAlerts }.count
+                            let checks = repos.filter { !$0.isIncomplete && ($0.hasAllChecks || $0.checks == .none) }.count
+                            Text("Alerts · \(alerts) of \(repos.count) fully read")
+                            Text("Checks · \(checks) of \(repos.count) fully read")
+                            Text("PRs · \(repos.reduce(0) { $0 + $1.pullRequests.count }) loaded · \(repos.reduce(0) { $0 + $1.unlistedPullRequests }) unlisted")
+                            if let inbox = snapshot.inbox {
+                                Text("Reviews · \(inbox.reviewRequests.count) of \(inbox.reviewRequestCount)")
+                                if let issues = inbox.unansweredIssues {
+                                    Text("Issues · \(issues.count) of \(inbox.unansweredIssueCount)")
+                                }
+                            }
+                            if !account.isDemo {
+                                ForEach(["Repositories", "Reviews", "Issues"], id: \.self) { source in
+                                    let stamp = account.syncDates[source]?.formatted() ?? "Never synced"
+                                    Text("\(source) · \(errors[source] == nil ? "Last sync" : "Unavailable · Last success") · \(stamp)")
+                                        .font(.rlMeta)
+                                }
+                            }
+                            Divider()
                             ForEach(errors.keys.sorted(), id: \.self) { key in
-                                Text(key).bold()
+                                Text(key).bold().accessibilityAddTraits(.isHeader)
                                 Text(errors[key] ?? "")
                                 Text("Last successful sync · \(account.syncDates[key]?.formatted() ?? "Never recorded")")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.rlMeta).foregroundStyle(Color.rlMuted)
                                 Divider()
                             }
                         }
-                    }.frame(maxHeight: 320)
+                    }.frame(height: 335)
                     HStack {
-                        Link("Review GitHub permissions ↗", destination: URL(string: "https://github.com/settings/installations")!)
+                        Link("Review GitHub permissions ↗", destination: URL(string: "https://github.com/settings/installations")!).buttonStyle(DashboardLinkStyle())
                         Spacer()
                         Button("Retry") { Task { await account.refresh() } }.disabled(account.isBusy || account.isDemo)
                     }
-                }.padding().frame(width: 340)
+                }.padding().frame(width: 405)
             }
         }
     }
@@ -84,9 +115,9 @@ struct PreviousRun: View {
     var body: some View {
         Group {
             if let result = state.result {
-                Link("Run \(String(run)) · Last pass \(result.created_at.formatted()) ↗", destination: result.html_url)
+                Link("Run \(String(run)) · Last pass \(result.created_at.formatted()) ↗", destination: result.html_url).buttonStyle(DashboardLinkStyle())
             } else {
-                Text("Run \(String(run)) · \(state.status)").foregroundStyle(.secondary)
+                Text("Run \(String(run)) · \(state.status)").foregroundStyle(Color.rlMuted)
             }
         }.font(.callout).task(id: run) {
             do {
@@ -118,19 +149,35 @@ struct DiffPreview: View {
                         state.failed = state.preview?.isEmpty ?? true
                         state.loading = false
                     }
-                }.disabled(state.loading)
-                Link("Files on GitHub ↗", destination: pr.url.appending(path: "files"))
+                }.buttonStyle(AccentButtonStyle(isQuiet: true)).disabled(state.loading)
+                Link("Files on GitHub ↗", destination: pr.url.appending(path: "files")).buttonStyle(DashboardLinkStyle())
             }
             if state.failed { Text("Diff unavailable. Check Pull requests read access.") }
             if let preview = state.preview {
                 ScrollView([.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(preview.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                            Text(verbatim: line).foregroundStyle(line.hasPrefix("+") ? Color.rlGood : line.hasPrefix("-") ? .red : .primary)
+                            Text(verbatim: line).foregroundStyle(line.hasPrefix("+") ? Color.rlGood : line.hasPrefix("-") ? .rlDanger : .primary)
                         }
-                    }.font(.caption.monospaced()).textSelection(.enabled)
+                    }.font(.rlMeta.monospaced()).textSelection(.enabled)
                 }.frame(height: 300)
             }
         }
+    }
+}
+
+extension GitHub.JobLog {
+    var rootError: String? {
+        guard case .text(let text) = self else { return nil }
+        let lines = text.split(whereSeparator: \.isNewline)
+        if let start = lines.firstIndex(where: { $0.contains("Traceback (most recent call last)") }),
+           let exception = lines.dropFirst(start + 1).first(where: { $0.first?.isWhitespace == false && $0 != "…" }) {
+            return String(exception)
+        }
+        // Match diagnostics, not counters, command flags or successful test summaries.
+        return lines.first { line in
+            line.contains(/^\s*FAILED\s+\S/) ||
+                line.contains(/(?i)(?:^|\s)(?:fatal error:|error(?: [a-z]+\d+)?:|assertionerror:|panic:)/)
+        }.map(String.init)
     }
 }

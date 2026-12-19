@@ -4,7 +4,7 @@ import SwiftUI
 extension Health {
     var look: (color: Color, label: String) {
         switch self {
-        case .broken: (.red, "Broken")
+        case .broken: (.rlDanger, "Broken")
         case .attention: (.rlWarning, "Worth a look")
         case .pullRequests: (.rlAccent, "Open pull requests")
         case .healthy: (.rlGood, "Healthy")
@@ -39,14 +39,14 @@ struct HealthBar: View {
                 ForEach(parts, id: \.health) { part in
                     HStack(spacing: 5) {
                         Circle().fill(part.health.look.color).frame(width: 8, height: 8).accessibilityHidden(true)
-                        Text(part.health.look.label).foregroundStyle(.secondary)
+                        Text(part.health.look.label).foregroundStyle(Color.rlMuted)
                         Text("\(part.count)").monospacedDigit()
                     }
                     .lineLimit(1)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .font(.caption)
+            .font(.rlMeta)
         }
     }
 }

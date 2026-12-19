@@ -11,16 +11,16 @@ struct SignInView: View {
                 Text("Enter this code on GitHub").font(.headline)
                 Text(code.userCode).font(.system(.title, design: .monospaced).bold()).textSelection(.enabled)
                 Text("It is already copied. Waiting for you to approve…")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.rlMeta).foregroundStyle(Color.rlMuted)
                 HStack {
                     Button("Open GitHub Again") { account.copyCodeAndOpenGitHub() }
                     Button("Cancel") { account.cancelSignIn() }
                 }
             } else {
-                Image(systemName: "bird").font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "bird").font(.largeTitle).foregroundStyle(Color.rlMuted).accessibilityHidden(true)
                 Text("Not signed in").font(.headline)
                 Text("Repolark only reads. It never changes your repositories.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.rlMeta).foregroundStyle(Color.rlMuted).multilineTextAlignment(.center)
                 Button("Sign In with GitHub") { account.signIn() }.buttonStyle(AccentButtonStyle())
             }
         }

@@ -184,6 +184,7 @@ public struct Check: Sendable, Equatable {
 public struct ChangeSize: Equatable, Sendable {
     public var additions: Int
     public var deletions: Int
+    public var failedChecks: [Check]? = nil
     public var files: Int
 
     public init(additions: Int, deletions: Int, files: Int) {

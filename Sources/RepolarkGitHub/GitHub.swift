@@ -372,7 +372,7 @@ public enum GitHub {
 
     /// Asked only for the pull request you are looking at: for all of them, GitHub can time out on busy repositories.
     public static func changeSize(_ pr: PullRequest, token: Token) async throws -> ChangeSize {
-        let query = "query { \(try repositoryField(pr.repo)) { pullRequest(number: \(pr.number)) { additions deletions changedFiles } } }"
+        let query = "query { \(try repositoryField(pr.repo)) { pullRequest(number: \(pr.number)) { additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { ... on CheckRun { id name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } } } }"
         return try parseChangeSize(await graphQL(query, cursor: nil, token: token))
     }
 
@@ -381,7 +381,10 @@ public enum GitHub {
         guard let found = reply.data?.repository?.pullRequest else {
             throw Failure(reply.errors?.first?.message ?? "GitHub sent no data.")
         }
-        return ChangeSize(additions: found.additions, deletions: found.deletions, files: found.changedFiles)
+        var size = ChangeSize(additions: found.additions, deletions: found.deletions, files: found.changedFiles)
+        let rollup = found.commits?.nodes.compactMap { $0 }.first?.commit.statusCheckRollup
+        size.failedChecks = rollup?.contexts?.nodes.compactMap { $0?.check }.filter { $0.state == .failing }
+        return size
     }
 
     private static func graphQL(_ query: String, cursor: String?, token: Token) async throws -> Data {
@@ -782,6 +785,7 @@ private struct ChangeSizeData: Decodable {
         struct Size: Decodable {
             var additions: Int
             var deletions: Int
+            var commits: Nodes<PRNode.Wrapper>?
             var changedFiles: Int
         }
         var pullRequest: Size?

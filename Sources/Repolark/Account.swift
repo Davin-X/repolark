@@ -55,15 +55,39 @@ import ServiceManagement
         snooze([row], days: days)
     }
 
-    func snooze(_ rows: [Row], days: Int) {
+    private var bulkKeys = Set<String>()
+    var bulkUntil: Date? {
+        bulkKeys.compactMap { snoozed[$0]?.until }.max()
+    }
+
+    func bulkNotice(at now: Date) -> String? {
+        guard let until = bulkUntil, until > now else { return nil }
+        return "\(bulkKeys.count) snoozed until \(until.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    func undoBulk() {
+        snoozed = snoozed.filter { !bulkKeys.contains($0.key) }
+        store(snoozed, "snoozed")
+        bulkKeys.removeAll()
+    }
+
+    func snooze(_ rows: [Row], days: Int, bulk: Bool = false) {
         var kept = snoozed.filter { $0.value.until > Date() }
         let until = Date().addingTimeInterval(Double(days) * 86400)
         for row in rows { kept[row.key] = row.snoozed(until: until) }
+        let keys = Set(rows.map(\.key))
+        if bulk {
+            bulkKeys = keys
+        } else {
+            bulkKeys.subtract(keys)
+        }
+        bulkKeys.formIntersection(kept.keys)
         snoozed = kept
         store(snoozed, "snoozed")
     }
 
     func wakeSnoozed() {
+        bulkKeys.removeAll()
         snoozed = [:]
         store(snoozed, "snoozed")
     }
@@ -89,6 +113,7 @@ import ServiceManagement
             logs = Snapshot.demoLogs
             releases = Snapshot.demoReleases
             changeSizes = Snapshot.demoChangeSizes
+            changeSizes[URL(string: "https://github.com/octocat/cli/pull/9")!]?.failedChecks = [Check(name: "CLI integration tests", state: .failing)]
             downloadLog = Snapshot.demoDownloadLog
             looked = Snapshot.demoLooked
             update() // didSet does not run in init
@@ -161,6 +186,7 @@ import ServiceManagement
         UserDefaults.standard.removeObject(forKey: "looked")
         UserDefaults.standard.removeObject(forKey: "appDownloads")
         UserDefaults.standard.removeObject(forKey: "snoozed")
+        bulkKeys.removeAll()
         snoozed = [:]
         UserDefaults.standard.removeObject(forKey: "syncDates")
         syncDates = [:]
@@ -208,12 +234,14 @@ import ServiceManagement
             if fresh.inbox?.unansweredIssues != nil { syncDates["Issues"] = now }
             for repo in fresh.repos {
                 if repo.alerts != .unavailable && !repo.hasUnreadAlerts { syncDates["Alerts · " + repo.id] = now }
+                if !repo.isIncomplete && (repo.hasAllChecks || repo.checks == .none) { syncDates["Checks · " + repo.id] = now }
                 if !repo.isIncomplete { syncDates["Repository · " + repo.id] = now }
             }
             store(syncDates, "syncDates")
             fetched = fresh
             if let visible {
                 snoozed = RepolarkCore.Menu(visible).heldSnoozes
+                bulkKeys.formIntersection(snoozed.keys)
                 store(snoozed, "snoozed")
             }
             announce(snapshot ?? fresh)
@@ -307,8 +335,9 @@ import ServiceManagement
     func loadChangeSize(_ pr: PullRequest) async {
         guard let token else { return }
         let started = session
-        // If this fails the size is left out, and the next look asks again.
-        guard let found = try? await GitHub.changeSize(pr, token: token), started == session else { return }
+        // Never show a previous revision's failed checks if the latest request fails.
+        changeSizes[pr.url] = nil
+        guard let found = try? await GitHub.changeSize(pr, token: token), started == session, !Task.isCancelled else { return }
         changeSizes[pr.url] = found
     }
 
