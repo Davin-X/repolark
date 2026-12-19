@@ -12,7 +12,7 @@ struct SinceCard: View {
             HStack {
                 Text("Since you last looked").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Mark as seen", action: markSeen).buttonStyle(.link).font(.callout)
+                Button("Mark as seen", action: markSeen).buttonStyle(DashboardLinkStyle()).font(.callout)
             }
             ForEach(changes.prefix(4)) { row($0) }
             // @State needs Xcode to build, so the system keeps track of what is unfolded.
@@ -37,7 +37,7 @@ struct SinceCard: View {
                 Image(systemName: look.symbol).foregroundStyle(look.color).frame(width: 18)
                     .accessibilityHidden(true)
                 Text(verbatim: change.name).fontWeight(.semibold)
-                Text(verbatim: change.message).foregroundStyle(.secondary)
+                Text(verbatim: change.message).foregroundStyle(Color.rlMuted)
                 Spacer(minLength: 0)
             }
             .lineLimit(1)
@@ -50,7 +50,7 @@ struct SinceCard: View {
 private extension Change.Kind {
     var look: (symbol: String, color: Color) {
         switch self {
-        case .broke: ("xmark.octagon.fill", .red)
+        case .broke: ("xmark.octagon.fill", .rlDanger)
         case .newAlerts: ("exclamationmark.shield.fill", .rlWarning)
         case .fixed: ("checkmark.circle.fill", .rlGood)
         case .fewerAlerts: ("checkmark.shield.fill", .rlGood)

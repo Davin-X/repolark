@@ -37,6 +37,8 @@ final class GitHubTests: XCTestCase {
 
     func testAlertsThatCannotBeReadAreNeverZero() throws {
         XCTAssertEqual(try alerts(page(repo(alertsOn: false))), .unavailable)
+        XCTAssertTrue(try GitHub.parseRepos(page(repo(alertsOn: false))).repos[0].alertsDisabled)
+        XCTAssertFalse(try GitHub.parseRepos(page(repo(alerts: "null"))).repos[0].alertsDisabled)
         XCTAssertEqual(try alerts(page(repo(alerts: "null"))), .unavailable)
         let refused = #"[{"message":"no","path":["viewer","repositories","nodes",0,"vulnerabilityAlerts"]}]"#
         XCTAssertEqual(try alerts(page(repo(), errors: refused)), .unavailable)
@@ -312,5 +314,31 @@ final class GitHubTests: XCTestCase {
         XCTAssertEqual(page.advisories.map(\.severity), [.critical])
         XCTAssertEqual(page.next, "c")
         XCTAssertThrowsError(try GitHub.parseAlertPage(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
+    }
+}
+
+extension GitHubTests {
+    func testTracebackSurvivesCleanup() {
+        let text = "Traceback (most recent call last):\n  File foo\nValueError: missing\n"
+            + String(repeating: "cleanup\n", count: 40) + "##[error]exit 1"
+        let excerpt = GitHub.logTail(text)
+        XCTAssertTrue(excerpt.contains("ValueError: missing"))
+        XCTAssertTrue(excerpt.hasSuffix("exit 1"))
+    }
+}
+
+extension GitHubTests {
+    func testSelectedPullRequestFailures() throws {
+        let json = """
+        {"data":{"repository":{"pullRequest":{"additions":4,"deletions":1,"changedFiles":2,
+          "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
+            {"name":"lint","conclusion":"FAILURE","detailsUrl":"https://github.com/me/a/actions/runs/1/job/2"},
+            {"context":"external","state":"ERROR","targetUrl":"file:///private"},
+            {"name":"tests","conclusion":"SUCCESS"}
+          ]}}}}]}}}}}
+        """
+        let result = try GitHub.parseChangeSize(Data(json.utf8))
+        XCTAssertEqual(result.failedChecks?.map(\.name), ["lint", "external"])
+        XCTAssertNil(result.failedChecks?.last?.url)
     }
 }

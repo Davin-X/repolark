@@ -438,3 +438,36 @@ final class HealthTests: XCTestCase {
         XCTAssertFalse(Snapshot(account: "me", repos: repos, inbox: Inbox()).explained(by: [:]).repos[0].isBillingBlocked)
     }
 }
+
+final class DownloadTrendTests: XCTestCase {
+    func testOnlyComparableWindowsTriggerWarnings() {
+        let now = Date()
+        func sample(_ days: Int, _ count: Int, tag: String = "v1") -> DownloadSample {
+            DownloadSample(date: now.addingTimeInterval(-86400 * Double(days)), counts: [tag: count])
+        }
+        let history = [sample(7, 100), sample(1, 160)]
+        XCTAssertEqual((history + [sample(0, 190)]).downloadAnomaly(now: now), "Download spike")
+        XCTAssertEqual((history + [sample(0, 163)]).downloadAnomaly(now: now), "Download drop")
+        XCTAssertNil((history + [sample(0, 170)]).downloadAnomaly(now: now))
+        XCTAssertNil((history + [sample(0, 200, tag: "v2")]).downloadAnomaly(now: now))
+        XCTAssertNil(history.downloadAnomaly(now: now))
+    }
+}
+
+final class ItemDateTests: XCTestCase {
+    func testDatesPreserveUnknownValuesAndRepositoryPrecedence() {
+        let link = URL(string: "https://github.com/me/a/pull/1")!
+        let issueLink = URL(string: "https://github.com/me/a/issues/2")!
+        let pull = PullRequest(repo: "me/a", number: 1, url: link)
+        var review = pull
+        review.updated = .distantPast
+        let issue = Issue(repo: "me/a", number: 2, title: "Bug", url: issueLink, created: .distantPast)
+        let inbox = Inbox(reviewRequests: [review], unansweredIssues: [issue])
+        let snapshot = Snapshot(account: "me", repos: [Repo(id: "me/a", url: link, checks: .passing,
+                                                           alerts: .zero, pullRequests: [pull])], inbox: inbox)
+        let dates = snapshot.itemDates
+        XCTAssertTrue(dates.keys.contains(link))
+        XCTAssertNil(dates[link] ?? nil)
+        XCTAssertEqual(dates[issueLink] ?? nil, issue.created)
+    }
+}

@@ -138,7 +138,7 @@ public enum GitHub {
     } }
     """
 
-    private static let alertFields = "totalCount nodes { number securityVulnerability { severity package { name ecosystem } firstPatchedVersion { identifier } } securityAdvisory { summary } }"
+    private static let alertFields = "totalCount nodes { number createdAt securityVulnerability { severity package { name ecosystem } firstPatchedVersion { identifier } } securityAdvisory { summary } }"
 
     private static let inboxQuery = """
     query {
@@ -178,30 +178,35 @@ public enum GitHub {
             repos[index] = try await readingAllAlerts(repos[index], token: token)
         }
 
+        var errors = [String: String]()
         var inbox: Inbox?
         do {
             inbox = parseInbox(try await graphQL(inboxQuery, cursor: nil, token: token), account: account)
         } catch is SignedOut {
             throw SignedOut()
         } catch {
-            // The repositories are still worth showing; the menu says reviews were not checked.
+            errors["Reviews"] = error.localizedDescription
         }
         if var found = inbox {
             var issues: (issues: [Issue], count: Int)?
             do {
                 if try await canReadIssues(account: account, repos: repos, token: token) {
                     issues = parseIssues(try await graphQL(issuesQuery, cursor: nil, token: token))
+                } else {
+                    errors["Issues"] = "Issues read access could not be verified for all owners."
                 }
             } catch is SignedOut {
                 throw SignedOut()
             } catch {
-                // The GitHub App may not have Issues permission yet, or the lookup failed; the menu says issues are unavailable.
+                errors["Issues"] = error.localizedDescription
             }
             found.unansweredIssues = issues?.issues
             found.unansweredIssueCount = issues?.count ?? 0
             inbox = found
         }
-        return Snapshot(account: account, repos: repos, inbox: inbox, avatar: avatar)
+        var result = Snapshot(account: account, repos: repos, inbox: inbox, avatar: avatar)
+        result.sourceErrors = errors
+        return result
     }
 
     /// Asked only for the repository you are looking at: inside the main query it would cost far too much.
@@ -227,6 +232,44 @@ public enum GitHub {
 
     // MARK: Logs
 
+    private static func repositoryData(_ repo: String, path: String, token: Token,
+                                       query: [URLQueryItem] = [], diff: Bool = false) async throws -> Data {
+        let endpoint = URL(string: "https://api.github.com/repos")!.appending(path: repo).appending(path: path)
+        var request = URLRequest(url: query.isEmpty ? endpoint : endpoint.appending(queryItems: query))
+        request.setValue("Bearer \(token.access)", forHTTPHeaderField: "Authorization")
+        if diff { request.setValue("application/vnd.github.diff", forHTTPHeaderField: "Accept") }
+        return try await send(request, delegate: DropAuthorization())
+    }
+
+    public static func diff(_ pr: PullRequest, token: Token) async throws -> String {
+        let data = try await repositoryData(pr.repo, path: "pulls/\(pr.number)", token: token, diff: true)
+        return String(decoding: data.prefix(64000), as: UTF8.self) + (data.count > 64000 ? "\n… Preview truncated" : "")
+    }
+
+    public struct Run: Decodable, Sendable {
+        public let html_url: URL
+        public let created_at: Date
+    }
+
+    public static func previousSuccess(repo: String, run: Int, token: Token) async throws -> Run? {
+        struct Workflow: Decodable {
+            let workflow_id: Int
+            let head_branch: String
+            let created_at: String
+        }
+        struct Page: Decodable { let workflow_runs: [Run] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = try await repositoryData(repo, path: "actions/runs/\(run)", token: token)
+        let current = try decoder.decode(Workflow.self, from: data)
+        let query = [URLQueryItem(name: "branch", value: current.head_branch),
+                     URLQueryItem(name: "created", value: "<" + current.created_at),
+                     URLQueryItem(name: "status", value: "success"), URLQueryItem(name: "per_page", value: "1")]
+        let page = try await repositoryData(repo, path: "actions/workflows/\(current.workflow_id)/runs",
+                                            token: token, query: query)
+        return try decoder.decode(Page.self, from: page).workflow_runs.first
+    }
+
     public enum JobLog: Sendable, Equatable {
         /// Asked, not answered yet: a long log takes seconds.
         case loading
@@ -245,7 +288,8 @@ public enum GitHub {
         request.setValue("Bearer \(token.access)", forHTTPHeaderField: "Authorization")
         do {
             // shortcut: the whole log is downloaded to show its end; stream it if logs of many MB are slow.
-            return .text(logTail(String(decoding: try await send(request, delegate: DropAuthorization()), as: UTF8.self)))
+            let tail = logTail(String(decoding: try await send(request, delegate: DropAuthorization()), as: UTF8.self))
+            return tail.isEmpty ? .failed : .text(tail)
         } catch let failure as Failure where failure.status == 403 {
             // A used-up rate limit is also a 403.
             return rateLimit.withLock { $0?.remaining } == 0 ? .failed : .needsPermission
@@ -285,7 +329,17 @@ public enum GitHub {
             return inCommand ? nil : String(line)
         }
         let end = lines.lastIndex { $0.hasPrefix("##[error]") } ?? lines.lastIndex { !$0.isEmpty } ?? -1
-        return lines.prefix(end + 1).suffix(limit).map {
+        let excerpt = lines.prefix(end + 1)
+        // Keep the first exception even when cleanup buries it under more errors.
+        var selected = Array(excerpt.suffix(limit))
+        if limit >= 6, let start = excerpt.firstIndex(where: { $0.contains("Traceback (most recent call last)") }) {
+            let trace = excerpt[start...].prefix(while: { !$0.hasPrefix("##[error]") })
+            if let root = trace.dropFirst().firstIndex(where: { !$0.isEmpty && $0.first?.isWhitespace == false }),
+               start < excerpt.count - limit {
+                selected = [lines[start]] + Array(lines[(start+1)...root].suffix(limit - 3)) + ["…", lines[end]]
+            }
+        }
+        return selected.map {
             $0.replacing(/\u{1B}\[[0-9;]*[A-Za-z]|##\[[a-z]+\]/, with: "").prefix(300).description
         }.joined(separator: "\n")
     }
@@ -318,7 +372,7 @@ public enum GitHub {
 
     /// Asked only for the pull request you are looking at: for all of them, GitHub can time out on busy repositories.
     public static func changeSize(_ pr: PullRequest, token: Token) async throws -> ChangeSize {
-        let query = "query { \(try repositoryField(pr.repo)) { pullRequest(number: \(pr.number)) { additions deletions changedFiles } } }"
+        let query = "query { \(try repositoryField(pr.repo)) { pullRequest(number: \(pr.number)) { additions deletions changedFiles commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { ... on CheckRun { id name conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } } } } }"
         return try parseChangeSize(await graphQL(query, cursor: nil, token: token))
     }
 
@@ -327,7 +381,10 @@ public enum GitHub {
         guard let found = reply.data?.repository?.pullRequest else {
             throw Failure(reply.errors?.first?.message ?? "GitHub sent no data.")
         }
-        return ChangeSize(additions: found.additions, deletions: found.deletions, files: found.changedFiles)
+        var size = ChangeSize(additions: found.additions, deletions: found.deletions, files: found.changedFiles)
+        let rollup = found.commits?.nodes.compactMap { $0 }.first?.commit.statusCheckRollup
+        size.failedChecks = rollup?.contexts?.nodes.compactMap { $0?.check }.filter { $0.state == .failing }
+        return size
     }
 
     private static func graphQL(_ query: String, cursor: String?, token: Token) async throws -> Data {
@@ -369,7 +426,7 @@ public enum GitHub {
             let contexts = commit?.statusCheckRollup?.contexts
             let runs = contexts?.nodes.compactMap { $0?.check } ?? []
             let date = commit?.committedDate.flatMap { ISO8601DateFormatter().date(from: $0) }
-            return Repo(id: node.nameWithOwner, url: node.url,
+            var repo = Repo(id: node.nameWithOwner, url: node.url,
                         defaultBranch: node.defaultBranchRef?.name ?? "main",
                         checks: checks(commit?.statusCheckRollup?.state),
                         alerts: alerts,
@@ -386,6 +443,12 @@ public enum GitHub {
                         unlistedPullRequests: max(0, (node.pullRequests.totalCount ?? 0) - node.pullRequests.nodes.count),
                         stars: refusedStars.contains(index) ? nil : node.stargazerCount,
                         forks: refusedForks.contains(index) ? nil : node.forkCount)
+            if refused.contains(index) {
+                repo.alertProblem = "GitHub returned an alert query error. Check Dependabot alerts read access."
+            } else if node.hasVulnerabilityAlertsEnabled == false {
+                repo.alertsDisabled = true
+            }
+            return repo
         }
         let page = viewer.repositories.pageInfo
         return (viewer.login, viewer.avatarUrl, repos, page.hasNextPage ? page.endCursor : nil)
@@ -397,7 +460,7 @@ public enum GitHub {
             return Advisory(package: package.name, summary: alert.securityAdvisory?.summary ?? "",
                             severity: severity(alert.securityVulnerability.severity),
                             fixedIn: alert.securityVulnerability.firstPatchedVersion?.identifier, ecosystem: package.ecosystem,
-                            number: alert.number)
+                            number: alert.number, created: alert.createdAt.flatMap { ISO8601DateFormatter().date(from: $0) })
         }
     }
 
@@ -659,6 +722,7 @@ private struct ReposData: Decodable {
         var nodes: [Alert?]
     }
     struct Alert: Decodable {
+        var createdAt: String?
         var number: Int?
         struct Vulnerability: Decodable {
             struct Package: Decodable {
@@ -721,6 +785,7 @@ private struct ChangeSizeData: Decodable {
         struct Size: Decodable {
             var additions: Int
             var deletions: Int
+            var commits: Nodes<PRNode.Wrapper>?
             var changedFiles: Int
         }
         var pullRequest: Size?

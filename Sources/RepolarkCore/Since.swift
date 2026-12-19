@@ -109,3 +109,25 @@ extension [DownloadSample] {
         return (byTag, byTag.values.reduce(0, +), Swift.max(base.date, start))
     }
 }
+
+extension [DownloadSample] {
+    /// Compare one day with the preceding six. Avoid mistaking a gap or a release
+    /// entering/leaving the tracked window for a change in download rate.
+    public func downloadAnomaly(now: Date = Date()) -> String? {
+        let day = 86400.0
+        guard let latest = last, now.timeIntervalSince(latest.date) < day,
+              let yesterday = last(where: { latest.date.timeIntervalSince($0.date) >= day }),
+              let baseline = last(where: { latest.date.timeIntervalSince($0.date) >= 7 * day }),
+              latest.date.timeIntervalSince(yesterday.date) < 1.25 * day,
+              latest.date.timeIntervalSince(baseline.date) < 7.25 * day,
+              baseline.counts.keys == yesterday.counts.keys, yesterday.counts.keys == latest.counts.keys,
+              latest.counts.keys.allSatisfy({ key in
+                  baseline.counts[key]! <= yesterday.counts[key]! && yesterday.counts[key]! <= latest.counts[key]!
+              }) else { return nil }
+        let recent = latest.total - yesterday.total
+        let average = Double(yesterday.total - baseline.total) * day / yesterday.date.timeIntervalSince(baseline.date)
+        if recent >= 10 && Double(recent) >= 3 * average { return "Download spike" }
+        if average >= 10 && Double(recent) <= average / 3 { return "Download drop" }
+        return nil
+    }
+}

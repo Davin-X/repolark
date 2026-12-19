@@ -39,10 +39,12 @@ public struct Advisory: Sendable, Equatable {
     public var fixedIn: String?
     /// "NPM", "PIP"…: the same name in two of these is two packages.
     public var ecosystem: String?
+    public var created: Date?
     /// The alert's number in its repository.
     public var number: Int?
 
-    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil, ecosystem: String? = nil, number: Int? = nil) {
+    public init(package: String, summary: String, severity: Severity? = nil, fixedIn: String? = nil, ecosystem: String? = nil, number: Int? = nil, created: Date? = nil) {
+        self.created = created
         self.number = number
         self.ecosystem = ecosystem
         self.package = package
@@ -182,6 +184,7 @@ public struct Check: Sendable, Equatable {
 public struct ChangeSize: Equatable, Sendable {
     public var additions: Int
     public var deletions: Int
+    public var failedChecks: [Check]? = nil
     public var files: Int
 
     public init(additions: Int, deletions: Int, files: Int) {
@@ -240,6 +243,9 @@ public struct Repo: Sendable {
     public var url: URL
     public var defaultBranch: String
     public var checks: CheckState
+    public var alertProblem: String?
+    /// Turned off in the repository's settings, which is a choice rather than a failed read.
+    public var alertsDisabled = false
     public var alerts: Alerts
     public var pullRequests: [PullRequest]
     /// Open ones beyond those listed.
@@ -372,6 +378,7 @@ public struct Snapshot: Sendable {
     public var repos: [Repo]
     /// nil when it could not be fetched.
     public var inbox: Inbox?
+    public var sourceErrors: [String: String] = [:]
     public var avatar: URL?
 
     public init(account: String, repos: [Repo], inbox: Inbox?, avatar: URL? = nil) {
