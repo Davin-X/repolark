@@ -945,7 +945,7 @@ struct DashboardView: View {
                         let state = look(check)
                         Image(systemName: state.symbol).foregroundStyle(state.color).frame(width: 18)
                             .accessibilityLabel(state.label)
-                        if let url = check.url { Link(check.name, destination: url) } else { Text(check.name).buttonStyle(DashboardLinkStyle()) }
+                        if let url = check.url { Link(check.name, destination: url).buttonStyle(DashboardLinkStyle()) } else { Text(check.name) }
                         ignoreButton(repo, check)
                     }
                 }

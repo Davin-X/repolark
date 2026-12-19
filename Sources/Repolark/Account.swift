@@ -335,9 +335,9 @@ import ServiceManagement
     func loadChangeSize(_ pr: PullRequest) async {
         guard let token else { return }
         let started = session
-        // Never show a previous revision's failed checks if the latest request fails.
-        changeSizes[pr.url] = nil
-        guard let found = try? await GitHub.changeSize(pr, token: token), started == session, !Task.isCancelled else { return }
+        let found = try? await GitHub.changeSize(pr, token: token)
+        guard started == session, !Task.isCancelled else { return }
+        // Kept while asking so the view does not flicker; a failed request clears it, so old failed checks never linger.
         changeSizes[pr.url] = found
     }
 

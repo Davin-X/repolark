@@ -37,6 +37,8 @@ final class GitHubTests: XCTestCase {
 
     func testAlertsThatCannotBeReadAreNeverZero() throws {
         XCTAssertEqual(try alerts(page(repo(alertsOn: false))), .unavailable)
+        XCTAssertTrue(try GitHub.parseRepos(page(repo(alertsOn: false))).repos[0].alertsDisabled)
+        XCTAssertFalse(try GitHub.parseRepos(page(repo(alerts: "null"))).repos[0].alertsDisabled)
         XCTAssertEqual(try alerts(page(repo(alerts: "null"))), .unavailable)
         let refused = #"[{"message":"no","path":["viewer","repositories","nodes",0,"vulnerabilityAlerts"]}]"#
         XCTAssertEqual(try alerts(page(repo(), errors: refused)), .unavailable)

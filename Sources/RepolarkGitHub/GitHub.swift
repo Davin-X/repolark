@@ -446,7 +446,7 @@ public enum GitHub {
             if refused.contains(index) {
                 repo.alertProblem = "GitHub returned an alert query error. Check Dependabot alerts read access."
             } else if node.hasVulnerabilityAlertsEnabled == false {
-                repo.alertProblem = "Dependabot alerts are disabled. A repository administrator can enable them in GitHub security settings."
+                repo.alertsDisabled = true
             }
             return repo
         }

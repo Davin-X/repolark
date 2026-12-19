@@ -244,6 +244,8 @@ public struct Repo: Sendable {
     public var defaultBranch: String
     public var checks: CheckState
     public var alertProblem: String?
+    /// Turned off in the repository's settings, which is a choice rather than a failed read.
+    public var alertsDisabled = false
     public var alerts: Alerts
     public var pullRequests: [PullRequest]
     /// Open ones beyond those listed.

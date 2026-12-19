@@ -19,8 +19,8 @@ struct SourceStatus: View {
         } else if snapshot.inbox?.unansweredIssues == nil && result["Issues"] == nil {
             result["Issues"] = "GitHub returned incomplete issue data. Check Issues read access."
         }
-        for repo in snapshot.repos {
-            if repo.alerts == .unavailable || repo.hasUnreadAlerts {
+        for repo in snapshot.repos where !account.muted.contains(repo.id) {
+            if !repo.alertsDisabled && (repo.alerts == .unavailable || repo.hasUnreadAlerts) {
                 result["Alerts · " + repo.id] = repo.alertProblem ?? "Missing or incomplete data. Check that Dependabot alerts are enabled and Repolark has read access."
             }
             if !repo.hasAllChecks && repo.checks != .none {
@@ -51,12 +51,14 @@ struct SourceStatus: View {
                 VStack(alignment: .leading) {
                     ScrollView {
                         LazyVStack(alignment: .leading) {
-                            Text("Coverage · All connected repositories").font(.rlHeading)
+                            Text("Coverage · Unmuted repositories").font(.rlHeading)
                             Text(account.isDemo ? "Demo data" : "Snapshot · \(account.updated?.formatted() ?? "No sync recorded")")
-                            let repos = snapshot.repos
+                            let repos = snapshot.repos.filter { !account.muted.contains($0.id) }
+                            let off = repos.filter(\.alertsDisabled).count
                             let alerts = repos.filter { $0.alerts != .unavailable && !$0.hasUnreadAlerts }.count
                             let checks = repos.filter { !$0.isIncomplete && ($0.hasAllChecks || $0.checks == .none) }.count
-                            Text("Alerts · \(alerts) of \(repos.count) fully read")
+                            Text("Alerts · \(alerts) of \(repos.count - off) fully read")
+                            if off > 0 { Text("Alerts turned off in \(off) · enable them in the repository's security settings") }
                             Text("Checks · \(checks) of \(repos.count) fully read")
                             Text("PRs · \(repos.reduce(0) { $0 + $1.pullRequests.count }) loaded · \(repos.reduce(0) { $0 + $1.unlistedPullRequests }) unlisted")
                             if let inbox = snapshot.inbox {
@@ -132,7 +134,7 @@ struct DiffPreview: View {
     private final class StateModel: ObservableObject {
         @Published var preview: String?
         @Published var loading = false
-        @Published var failed = false
+        @Published var failure: String?
     }
     @StateObject private var state = StateModel()
 
@@ -142,17 +144,23 @@ struct DiffPreview: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Button(state.loading ? "Loading…" : state.failed ? "Retry diff" : "Load diff") {
+                Button(state.loading ? "Loading…" : state.failure != nil ? "Retry diff" : "Load diff") {
                     state.loading = true
                     Task {
-                        state.preview = try? await account.diff(pr)
-                        state.failed = state.preview?.isEmpty ?? true
+                        do {
+                            state.preview = try await account.diff(pr)
+                            state.failure = nil
+                        } catch {
+                            state.preview = nil
+                            state.failure = error.localizedDescription
+                        }
                         state.loading = false
                     }
                 }.buttonStyle(AccentButtonStyle(isQuiet: true)).disabled(state.loading)
                 Link("Files on GitHub ↗", destination: pr.url.appending(path: "files")).buttonStyle(DashboardLinkStyle())
             }
-            if state.failed { Text("Diff unavailable. Check Pull requests read access.") }
+            if let failure = state.failure { Text("Diff unavailable · \(failure) Open the files on GitHub.") }
+            if state.preview?.isEmpty == true { Text("No text changes to preview.") }
             if let preview = state.preview {
                 ScrollView([.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 1) {
