@@ -15,8 +15,10 @@ import ServiceManagement
     /// Check names you ignore, by "owner/name".
     private(set) var ignored = (UserDefaults.standard.dictionary(forKey: "ignored") as? [String: [String]] ?? [:])
         .mapValues(Set.init) { didSet { update() } }
+    private(set) var syncDates: [String: Date] = Account.stored("syncDates") ?? [:]
     private(set) var updated: Date?
     /// By "owner/name".
+    private(set) var releaseErrors: [String: String] = [:]
     private(set) var releases: [String: ReleaseHistory] = [:]
     /// Download counts over time, by "owner/name".
     private(set) var downloadLog: [String: [DownloadSample]] = Account.stored("appDownloads") ?? [:]
@@ -50,8 +52,13 @@ import ServiceManagement
     }
 
     func snooze(_ row: Row, days: Int) {
+        snooze([row], days: days)
+    }
+
+    func snooze(_ rows: [Row], days: Int) {
         var kept = snoozed.filter { $0.value.until > Date() }
-        kept[row.key] = row.snoozed(until: Date().addingTimeInterval(Double(days) * 86400))
+        let until = Date().addingTimeInterval(Double(days) * 86400)
+        for row in rows { kept[row.key] = row.snoozed(until: until) }
         snoozed = kept
         store(snoozed, "snoozed")
     }
@@ -155,6 +162,8 @@ import ServiceManagement
         UserDefaults.standard.removeObject(forKey: "appDownloads")
         UserDefaults.standard.removeObject(forKey: "snoozed")
         snoozed = [:]
+        UserDefaults.standard.removeObject(forKey: "syncDates")
+        syncDates = [:]
         looked = [:]
         downloadLog = [:]
         downloadsChecked = .distantPast
@@ -163,6 +172,7 @@ import ServiceManagement
         fetched = nil
         reasons = [:]
         logs = [:]
+        releaseErrors = [:]
         releases = [:]
         changeSizes = [:]
         updated = nil
@@ -192,6 +202,15 @@ import ServiceManagement
             // shortcut: if this one request fails, the block is announced as a failure; retry it if that is seen.
             await learn(fresh.repos.filter { $0.checks == .failing }, token: current)
             guard started == session else { return }
+            let now = Date()
+            syncDates["Repositories"] = now
+            if fresh.inbox != nil { syncDates["Reviews"] = now }
+            if fresh.inbox?.unansweredIssues != nil { syncDates["Issues"] = now }
+            for repo in fresh.repos {
+                if repo.alerts != .unavailable && !repo.hasUnreadAlerts { syncDates["Alerts · " + repo.id] = now }
+                if !repo.isIncomplete { syncDates["Repository · " + repo.id] = now }
+            }
+            store(syncDates, "syncDates")
             fetched = fresh
             if let visible {
                 snoozed = RepolarkCore.Menu(visible).heldSnoozes
@@ -209,6 +228,22 @@ import ServiceManagement
             // The last good answer stays on screen, marked as old.
             problem = "Could not refresh. \(error.localizedDescription)"
         }
+    }
+
+    func diff(_ pr: PullRequest) async throws -> String {
+        guard let token else { throw CancellationError() }
+        let started = session
+        let text = try await GitHub.diff(pr, token: token)
+        guard started == session else { throw CancellationError() }
+        return text
+    }
+
+    func previousSuccess(_ repo: String, run: Int) async throws -> GitHub.Run? {
+        guard let token else { throw CancellationError() }
+        let started = session
+        let result = try await GitHub.previousSuccess(repo: repo, run: run, token: token)
+        guard started == session else { throw CancellationError() }
+        return result
     }
 
     /// Finds out why the failed checks of one repository failed.
@@ -250,7 +285,18 @@ import ServiceManagement
     func loadReleases(_ repo: Repo) async {
         guard repo.latestRelease != nil, let token else { return }
         let started = session
-        guard let found = try? await GitHub.releases(repo.id, token: token), started == session else { return }
+        let found: ReleaseHistory
+        do {
+            found = try await GitHub.releases(repo.id, token: token)
+        } catch {
+            guard started == session, !Task.isCancelled else { return }
+            releaseErrors[repo.id] = error.localizedDescription
+            return
+        }
+        guard started == session else { return }
+        releaseErrors[repo.id] = nil
+        syncDates["Releases · " + repo.id] = Date()
+        store(syncDates, "syncDates")
         releases[repo.id] = found
         let counts = Dictionary(found.recent.map { ($0.tag, $0.downloads) }) { $1 }
         downloadLog[repo.id] = (downloadLog[repo.id] ?? []).recording(counts)

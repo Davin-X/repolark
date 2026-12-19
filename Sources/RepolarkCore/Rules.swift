@@ -193,6 +193,21 @@ public struct Menu: Sendable {
 }
 
 extension Snapshot {
+    /// Preserve unknown dates so an undated PR never inherits its repository's age.
+    public var itemDates: [URL: Date?] {
+        var dates: [URL: Date?] = [:]
+        for issue in inbox?.unansweredIssues ?? [] {
+            dates.updateValue(issue.created, forKey: issue.url)
+        }
+        // Match pullRequest(at:) precedence when the same PR appears in multiple sources.
+        for pr in inbox?.mineElsewhere ?? [] { dates.updateValue(pr.updated, forKey: pr.url) }
+        for pr in inbox?.reviewRequests ?? [] { dates.updateValue(pr.updated, forKey: pr.url) }
+        for repo in repos {
+            for pr in repo.pullRequests { dates.updateValue(pr.updated, forKey: pr.url) }
+        }
+        return dates
+    }
+
     /// Wherever it came from: your repositories, a review request or your work elsewhere.
     public func pullRequest(at url: URL) -> PullRequest? {
         (repos.flatMap(\.pullRequests) + (inbox?.reviewRequests ?? []) + (inbox?.mineElsewhere ?? []))
@@ -294,12 +309,13 @@ extension Snapshot {
 }
 
 /// The dashboard's sidebar.
-public enum RepoFilter: CaseIterable, Sendable {
-    case inbox, broken, dependencyUpdates, withPullRequests, releases, healthy, all, muted
+public enum RepoFilter: String, CaseIterable, Codable, Sendable {
+    case inbox, reviews, broken, dependencyUpdates, withPullRequests, releases, healthy, all, muted
 
     func includes(_ repo: Repo) -> Bool {
         switch self {
         case .all, .muted: true
+        case .reviews: false
         case .inbox: repo.state == .broken || repo.state == .check
         case .broken: repo.state == .broken
         case .dependencyUpdates: repo.pullRequests.contains { $0.isDependencyUpdate }

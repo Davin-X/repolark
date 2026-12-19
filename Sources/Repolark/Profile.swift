@@ -29,6 +29,8 @@ struct ProfilePanel: View {
                 total(unread == 0 ? "\(alerts)" : unread == snapshot.repos.count ? "–" : "\(alerts)+", "alerts")
                     .help(unread == 0 ? "Open security alerts" : "Alerts could not be read in \(unread) of your repositories")
             }
+            Text("Open alerts in unmuted repos" + (unread > 0 ? " · incomplete" : ""))
+                .font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 10)

@@ -136,8 +136,7 @@ struct MenuView: View {
         Group {
             if !menu.running.isEmpty { Text("Checks running: \(menu.running.joined(separator: ", "))") }
             if menu.incomplete > 0 { Text("Could not read everything in ^[\(menu.incomplete) repo](inflect: true).") }
-            if snapshot.inbox == nil { Text("Could not check review requests.") }
-            if menu.issuesUnavailable { Text("Issues are unavailable.") }
+            SourceStatus(account: account)
             if menu.unlistedIssues > 0 { Text("^[\(menu.unlistedIssues) more unanswered issue](inflect: true) on GitHub.") }
             if menu.unknownAlerts > 0 { Text("Alerts unavailable in ^[\(menu.unknownAlerts) repo](inflect: true).") }
         }

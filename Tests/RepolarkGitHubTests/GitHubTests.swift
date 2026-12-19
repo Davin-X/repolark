@@ -314,3 +314,13 @@ final class GitHubTests: XCTestCase {
         XCTAssertThrowsError(try GitHub.parseAlertPage(Data(#"{"errors":[{"message":"no"}]}"#.utf8)))
     }
 }
+
+extension GitHubTests {
+    func testTracebackSurvivesCleanup() {
+        let text = "Traceback (most recent call last):\n  File foo\nValueError: missing\n"
+            + String(repeating: "cleanup\n", count: 40) + "##[error]exit 1"
+        let excerpt = GitHub.logTail(text)
+        XCTAssertTrue(excerpt.contains("ValueError: missing"))
+        XCTAssertTrue(excerpt.hasSuffix("exit 1"))
+    }
+}

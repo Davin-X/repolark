@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor @Observable final class Dashboard {
     var filter: RepoFilter? = .inbox
     var selection: String?
+    var criteria = Criteria()
     var search = ""
     /// Repositories whose pull requests are all shown, not only the first few.
     var expanded: Set<String> = []
@@ -16,6 +17,7 @@ import SwiftUI
     /// Goes to one item. A search left over from before must not hide it.
     func show(_ item: String?, in filter: RepoFilter) {
         self.filter = filter
+        criteria = Criteria()
         search = ""
         selection = item
     }
@@ -53,7 +55,7 @@ struct DashboardView: View {
         @Bindable var dashboard = dashboard
         let filter = dashboard.filter ?? .inbox
         let menu = account.visible.map { RepolarkCore.Menu($0) }
-        let entries = entries(filter, menu: menu)
+        let entries = matching(entries(filter, menu: menu), in: filter)
         // The first item is open until you pick one, so the details are never blank.
         let selected = entries.first { $0.id == dashboard.selection } ?? entries.first
         NavigationSplitView {
@@ -73,6 +75,16 @@ struct DashboardView: View {
             .safeAreaInset(edge: .top) {
                 if let visible = account.visible {
                     ProfilePanel(snapshot: visible)
+                    let critical = account.snapshot?.repos.filter {
+                        account.muted.contains($0.id) && $0.alerts.worst == .critical
+                    } ?? []
+                    if !critical.isEmpty {
+                        Menu("Muted critical · \(critical.count) repos") {
+                            ForEach(critical, id: \.id) { repo in
+                                Button(repo.id) { dashboard.show(repo.id, in: .muted) }
+                            }
+                        }.foregroundStyle(.red).padding(.horizontal, 8)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -146,6 +158,12 @@ struct DashboardView: View {
         .tint(.rlAccent)
         // Sidebar 220 + list 280 + details 300; any narrower clips both edges.
         .frame(minWidth: 800, minHeight: 560)
+        .onChange(of: account.snapshot?.account) { previous, current in
+            if previous != nil && previous != current {
+                dashboard.show(nil, in: .inbox)
+                dashboard.expanded.removeAll()
+            }
+        }
     }
 
     private var sinceCard: some View {
@@ -154,8 +172,45 @@ struct DashboardView: View {
 
     // MARK: Middle column
 
+    private func matching(_ entries: [Entry], in filter: RepoFilter) -> [Entry] {
+        let criteria = dashboard.criteria
+        guard criteria != Criteria(), let snapshot = account.snapshot else { return entries }
+        let repos = Dictionary(snapshot.repos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let needsDates = criteria.days > 0
+        let includesPulls = filter == .inbox || filter == .reviews || filter == .withPullRequests || filter == .dependencyUpdates
+        let dates = needsDates && includesPulls ? snapshot.itemDates : [:]
+        return entries.filter { entry in
+            let repo = repos[entry.repo]
+            let date: Date?
+            if !needsDates { date = nil }
+            else if filter == .releases { date = repo?.latestRelease?.date }
+            else if let itemDate = dates[entry.url] {
+                date = itemDate
+            } else {
+                let oldest = repo?.advisories.filter { criteria.severity == nil || $0.severity == criteria.severity }
+                    .compactMap(\.created).min()
+                let failure = repo?.checks == .failing ? repo?.failingSince : nil
+                date = criteria.severity != nil ? oldest : failure ?? oldest ?? repo?.lastCommitDate
+            }
+            return criteria.matches(entry.repo, severity: repo?.alerts.worst, date: date)
+        }
+    }
+
     private func entries(_ filter: RepoFilter, menu: RepolarkCore.Menu?) -> [Entry] {
         guard let snapshot = account.snapshot else { return [] }
+        if filter == .reviews {
+            return (account.visible?.inbox?.reviewRequests ?? []).filter {
+                dashboard.search.isEmpty || "\($0.repo) \($0.title) \($0.author)".localizedCaseInsensitiveContains(dashboard.search)
+            }.map { pr in
+                let blockers = [pr.isDraft ? "draft" : nil, pr.hasConflicts ? "conflicts" : nil,
+                                pr.changesRequested ? "changes requested" : nil,
+                                pr.checks == .failing ? "failing checks" : nil].compactMap { $0 }
+                let note = blockers.isEmpty ? "review requested" : blockers.joined(separator: ", ")
+                return Entry(id: pr.url.absoluteString, repo: pr.repo, url: pr.url, title: name(pr),
+                             note: "\(pr.repo) · \(note)", symbol: "person.crop.circle", color: blockers.isEmpty ? .rlAccent : .rlWarning,
+                             label: note)
+            }
+        }
         if filter == .inbox {
             return (menu?.inbox ?? [])
                 .filter { dashboard.search.isEmpty || $0.title.localizedCaseInsensitiveContains(dashboard.search) }
@@ -188,6 +243,7 @@ struct DashboardView: View {
             if isSecurity { note = repo.alertSummary }
             if filter == .releases, let latest = repo.latestRelease {
                 note = latest.tag + (latest.date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")
+                if let anomaly = account.downloadLog[repo.id]?.downloadAnomaly() { note = "⚠ " + anomaly + " · " + note }
                 if let week = account.downloadLog[repo.id]?.gained(days: 7), week.total > 0 { note += " · +\(week.total) this week" }
             }
             return Entry(id: repo.id, repo: repo.id, url: repo.url, title: repo.name, note: note + muted,
@@ -204,6 +260,7 @@ struct DashboardView: View {
             // Like the other counts, whatever you search for.
             return (account.snapshot?.pullRequestRepos(filter, muted: account.muted) ?? []).reduce(0) { $0 + $1.pullRequests.count + $1.unlistedPullRequests }
         }
+        if filter == .reviews { return account.visible?.inbox?.reviewRequests.count ?? 0 }
         if filter == .inbox { return menu.map { $0.inbox.count + $0.unlistedIssues } ?? 0 }
         return account.snapshot?.repos(filter, muted: account.muted).count ?? 0
     }
@@ -211,16 +268,21 @@ struct DashboardView: View {
     @ViewBuilder private func list(_ entries: [Entry], _ filter: RepoFilter, selected: String?, menu: RepolarkCore.Menu?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let problem = account.problem {
-                let age = account.updated.map { " · data from \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+                let age = (account.updated ?? account.syncDates["Repositories"]).map { " · last successful sync \($0.formatted())" } ?? ""
                 Label(problem + age, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
             }
-            if filter == .inbox, menu?.issuesUnavailable == true {
-                Label("Issues are unavailable.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.rlWarning).padding(8)
+            SourceStatus(account: account)
+            if let snapshot = account.snapshot {
+                FilterBar(account: account, login: snapshot.account, dashboard: dashboard, rows: entries.compactMap(\.row),
+                          matches: entries.count).id(snapshot.account)
+            }
+            if filter == .reviews, let inbox = account.visible?.inbox, inbox.reviewRequestCount > inbox.reviewRequests.count {
+                Link("More requests on GitHub ↗", destination: URL(string: "https://github.com/pulls/review-requested")!).padding(8)
             }
             if filter == .releases, let week = weekOfDownloads {
                 Text(week).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(8)
             }
-            let shared = filter == .dependencyUpdates ? sharedPackages : []
+            let shared = filter == .dependencyUpdates && dashboard.criteria == Criteria() ? sharedPackages : []
             if account.snapshot == nil {
                 message(account.isSignedIn ? "Reading GitHub…" : "Sign in to see your repositories.")
             } else if entries.isEmpty {
@@ -237,7 +299,7 @@ struct DashboardView: View {
                     }
                     if filter == .withPullRequests || filter == .dependencyUpdates {
                         let rows = Dictionary(grouping: entries, by: \.repo)
-                        ForEach(pullRequestRepos(filter), id: \.id) { repo in
+                        ForEach(pullRequestRepos(filter).filter { rows[$0.id] != nil || dashboard.criteria == Criteria() }, id: \.id) { repo in
                             pullRequestSection(repo, rows[repo.id] ?? [], selected: selected)
                         }
                     } else {
@@ -364,9 +426,10 @@ struct DashboardView: View {
     }
 
     private func emptyMessage(_ filter: RepoFilter, isAllClear: Bool) -> String {
-        if !dashboard.search.isEmpty { return "No matches" }
+        if !dashboard.search.isEmpty || dashboard.criteria != Criteria() { return "No matches" }
         return switch filter {
         // Old or partial data must not claim all is well.
+        case .reviews: account.visible?.inbox == nil ? "Review requests unavailable" : "No reviews requested"
         case .inbox: account.problem == nil && isAllClear ? "Nothing needs you" : "Nothing here"
         case .broken: "No broken repositories"
         case .dependencyUpdates: "No dependency updates waiting"
@@ -462,6 +525,7 @@ struct DashboardView: View {
                     // Why an inbox item is there, such as a review request.
                     if entry.row != nil { Text(entry.note).font(.caption).foregroundStyle(.secondary) }
                 }
+                DiffPreview(account: account, pr: pr).id(pr.url)
                 let size = account.changeSizes[pr.url]
                 if size != nil || !pr.branch.isEmpty {
                     section("Change", "plusminus", .secondary) {
@@ -645,6 +709,9 @@ struct DashboardView: View {
 
     private func failures(_ repo: Repo) -> some View {
         section("Why it is failing", "xmark.octagon.fill", .red) {
+            ForEach(workflowRuns(repo), id: \.self) { run in
+                PreviousRun(account: account, repo: repo.id, run: run)
+            }
             ForEach(Array(repo.failedChecks.enumerated()), id: \.offset) { offset, check in
                 if offset > 0 { Divider() }
                 VStack(alignment: .leading, spacing: 6) {
@@ -664,7 +731,14 @@ struct DashboardView: View {
                                 .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
                         }
                     }
-                    if let log = check.id.flatMap({ account.logs[$0] }) { logView(log) }
+                    if let log = check.id.flatMap({ account.logs[$0] }) {
+                        logView(log)
+                        if log == .failed || log == .needsPermission {
+                            Button("Retry log") { Task { await account.explain(repo) } }
+                        }
+                    } else {
+                        Link("No inline log · Open checks ↗", destination: check.url ?? repo.url.appending(path: "actions"))
+                    }
                 }
             }
         }
@@ -678,7 +752,11 @@ struct DashboardView: View {
                 Text("Reading log…").font(.callout).foregroundStyle(.secondary)
             }
         case .text(let text):
-            Text("Last lines before the error").font(.caption).foregroundStyle(.secondary)
+            if let trace = text.range(of: "Traceback (most recent call last)"),
+               let root = text[trace.upperBound...].split(separator: "\n").first(where: { $0.first?.isWhitespace == false && $0 != "…" }) {
+                Text(verbatim: "First exception · " + root).bold().foregroundStyle(.red).textSelection(.enabled)
+            }
+            Text("Failure excerpt").font(.caption).foregroundStyle(.secondary)
             Text(verbatim: text)
                 .font(.caption.monospaced()).textSelection(.enabled)
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -699,6 +777,15 @@ struct DashboardView: View {
         let today = log.gained(days: 1)
         let week = log.gained(days: 7)
         return section("Releases", "tag.fill", .secondary) {
+            if let failure = account.releaseErrors[repo.id] {
+                Label("Releases unavailable · \(failure)", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.rlWarning)
+                Text("Last successful sync · \(account.syncDates["Releases · " + repo.id]?.formatted() ?? "Never recorded")")
+                    .font(.caption)
+                Link("Check Contents read access ↗", destination: URL(string: "https://github.com/settings/installations")!)
+                Button("Retry releases") { Task { await account.loadReleases(repo) } }
+            }
+            DownloadTrend(samples: log)
             if let history {
                 Text(history.total > history.recent.count
                      ? "\(history.downloads) downloads in the newest \(history.recent.count) of \(history.total) releases"
@@ -881,6 +968,7 @@ struct DashboardView: View {
 
     static func title(_ filter: RepoFilter) -> String {
         switch filter {
+        case .reviews: "Review queue"
         case .inbox: "Inbox"
         case .broken: "Broken"
         case .dependencyUpdates: "Dependencies"
@@ -894,6 +982,7 @@ struct DashboardView: View {
 
     private func symbol(_ filter: RepoFilter) -> String {
         switch filter {
+        case .reviews: "person.crop.circle"
         case .inbox: "tray"
         case .broken: "xmark.octagon"
         case .dependencyUpdates: "shippingbox"
